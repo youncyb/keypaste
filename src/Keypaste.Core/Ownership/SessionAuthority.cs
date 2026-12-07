@@ -89,6 +89,9 @@ public sealed partial class SessionAuthority : IApproverHandler
     private readonly Action? _lockNow;
     private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<string, Attachment> _attached = new(StringComparer.Ordinal);
+    private readonly TicketStore _tickets = new();
+    private readonly Lock _ticketGate = new();
+    private SessionLifetime? _ticketLifetime;
     private readonly Lock _ledgerGate = new();
     private (SessionLifetime Lifetime, ReleaseLedger Ledger)? _ledger;
 
@@ -142,6 +145,9 @@ public sealed partial class SessionAuthority : IApproverHandler
     /// <summary>Told of an exception no rule expected, which the request it ended is refused for; it must not throw.</summary>
     /// <remarks>The desktop app reports it as a crash report's catch site; <c>keypaste approve</c> sets none.</remarks>
     public Action<Exception>? Unexpected { get; init; }
+
+    /// <summary>How long a ticket this owner issues lives, and whether it may be redeemed more than once; read at each issuance so a setting change applies at once.</summary>
+    public Func<TicketValidity> TicketPolicy { get; init; } = static () => TicketValidityRules.Default;
 
     /// <summary>The session a request attaching now would be answered under, or null while the vault is locked.</summary>
     /// <remarks>Read the way every request reads it, so a status built on it says what an agent would meet.</remarks>
@@ -444,6 +450,13 @@ public sealed partial class SessionAuthority : IApproverHandler
             return Answer(CredentialRefused(refusal.Method, refusal.Reason));
         }
 
+        // An attachment cannot be ticketed: its reply would carry the bytes themselves, and the one
+        // frame a credential reply is bounded to cannot hold them. Refused here so no byte crosses.
+        if (request.Attachment is not null)
+        {
+            return Answer(CredentialRefused(AuditMethod.Blocked, "attachments are not released while credential tickets are in use"));
+        }
+
         var waiting = lifetime.Waiting;
         using var withdrawn = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, waiting);
         Withdrawals.AddOwner(waiting);
@@ -463,6 +476,33 @@ public sealed partial class SessionAuthority : IApproverHandler
         }
 
         var delivered = Deliverable(reply with { Session = request.Session });
+
+        // The value stops here when the bridge asked for a ticket: the owner keeps it and sends a name the agent's
+        // own script can spend once, so no credential crosses the pipe into the process the agent controls.
+        if (request.Ticket && delivered.Decision == AuditDecision.Granted && delivered.Value is { Length: > 0 } value)
+        {
+            TrackTickets(lifetime);
+
+            var validity = TicketPolicy();
+            var ticket = _tickets.Mint(
+                request.Session,
+                delivered.Entry ?? request.Entry,
+                delivered.Item,
+                request.Field,
+                value,
+                ConnectedClient.Named(request.ClientLabel, request.ClientName),
+                _clock.GetUtcNow(),
+                validity);
+
+            delivered = delivered with
+            {
+                Value = null,
+                Ticket = ticket.Id,
+                TicketSeconds = validity == TicketValidity.OneTime ? 0 : (int)validity * 60,
+                TicketReusable = validity.IsReusable(),
+            };
+        }
+
         var answered = Answer(delivered);
         var client = ConnectedClient.Named(request.ClientLabel, request.ClientName);
 
@@ -480,10 +520,95 @@ public sealed partial class SessionAuthority : IApproverHandler
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Admitted, decided, committed and recorded as <see cref="RequestAsync"/> is: a released set is one line per field, written together
-    /// under one random set id before the reply, and a set any of whose lines cannot be written is refused whole; a refused set is one line.
+    /// A ticket is spent before anything is read, under the session that issued it, and the audit line never repeats it:
+    /// a live ticket in the log would be a credential beside it.
     /// </remarks>
-    public async ValueTask<SetReply> RequestSetAsync(SetRequest request, string connectionId, CancellationToken cancellationToken)
+    public ValueTask<CredentialReply> RedeemAsync(
+        RedeemRequest request,
+        string connectionId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        CredentialReply Answer(CredentialReply reply, string entry, string field) => _recorder.Recorded(
+            reply,
+            RequestRecords.Credential(
+                AuditClient.Of("keypaste redeem", null, null),
+                entry,
+                field,
+                "collect a ticket",
+                reply.Decision,
+                reply.Method,
+                RequestRecords.Naming(null, reply.Reason),
+                reply.Entry,
+                [],
+                reply.Session,
+                VaultNamed(request.Vault),
+                reply.Item));
+
+        if (!TryAdmit(request.Vault, request.Session, connectionId, out var lifetime, out var refusal))
+        {
+            return ValueTask.FromResult(Answer(
+                CredentialRefused(refusal.Method, refusal.Reason),
+                "(ticket)",
+                "ticket"));
+        }
+
+        var (outcome, ticket) = _tickets.Redeem(request.Ticket, lifetime.Id, _clock.GetUtcNow());
+
+        if (ticket is null)
+        {
+            return ValueTask.FromResult(Answer(
+                CredentialRefused(AuditMethod.InvalidRequest, ExplainTicket(outcome)),
+                "(ticket)",
+                "ticket"));
+        }
+
+        return ValueTask.FromResult(Answer(
+            new CredentialReply
+            {
+                Decision = AuditDecision.Granted,
+                Method = AuditMethod.Token,
+                Reason = "the ticket was redeemed",
+                Entry = ticket.Entry,
+                Item = ticket.Item,
+                Value = ticket.Value,
+                Session = request.Session,
+            },
+            ticket.Entry,
+            ticket.Field));
+    }
+
+    /// <summary>Ends the tickets already issued when the session that issued them ends, so a lock leaves no value behind.</summary>
+    /// <param name="lifetime">The session the next ticket is issued under.</param>
+    private void TrackTickets(SessionLifetime lifetime)
+    {
+        lock (_ticketGate)
+        {
+            if (ReferenceEquals(_ticketLifetime, lifetime))
+            {
+                return;
+            }
+
+            _ticketLifetime = lifetime;
+            lifetime.Ended.Register(static state => ((TicketStore)state!).Clear(), _tickets);
+        }
+    }
+
+    /// <summary>What a ticket that could not be spent is refused for, in words that never repeat it.</summary>
+    private static string ExplainTicket(TicketOutcome outcome) => outcome switch
+    {
+        TicketOutcome.Expired => "the ticket has expired",
+        TicketOutcome.WrongSession => "the ticket belongs to a session that is no longer live",
+        _ => "no ticket by that name is held",
+    };
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Refused whole while credential tickets are in use: one ticket names one value, and a set would otherwise
+    /// release several values in one reply before any of them could be ticketed.
+    /// </remarks>
+    public ValueTask<SetReply> RequestSetAsync(SetRequest request, string connectionId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -498,50 +623,13 @@ public sealed partial class SessionAuthority : IApproverHandler
 
         if (!TryAdmit(request.Vault, request.Session, connectionId, out var lifetime, out var refusal))
         {
-            return Answer(SetRefused(refusal.Method, refusal.Reason, []));
+            return ValueTask.FromResult(Answer(SetRefused(refusal.Method, refusal.Reason, [])));
         }
 
-        var waiting = lifetime.Waiting;
-        using var withdrawn = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, waiting);
-        Withdrawals.AddOwner(waiting);
-
-        var reply = await Decided(
-            token => _inner.RequestSetAsync(request, connectionId, token),
-            lifetime,
-            (method, reason) => SetRefused(method, reason, []),
-            waiting,
-            withdrawn.Token).ConfigureAwait(false);
-
-        if (!lifetime.TryCommitAfter(waiting) && (reply.Decision == AuditDecision.Granted || reply.Method == AuditMethod.Cancelled))
-        {
-            // The released strings are dropped here, never sent: the lock or the reload came before the release.
-            var (method, reason) = WithdrawnBy(lifetime, reply.Decision == AuditDecision.Granted ? "this was released" : "anybody answered");
-            reply = SetRefused(method, reason, reply.Entries);
-        }
-
-        reply = reply with { Session = request.Session };
-
-        if (reply.Decision == AuditDecision.Granted && !ApproverProtocol.Fits(reply with { Recorded = true }))
-        {
-            reply = SetRefused(AuditMethod.Undeliverable, ApproverProtocol.UndeliverableReason(reply.Method), reply.Entries) with { Session = request.Session };
-        }
-
-        var answered = Answer(reply);
-        var client = ConnectedClient.Named(request.ClientLabel, request.ClientName);
-
-        if (answered.Decision == AuditDecision.Granted)
-        {
-            foreach (var field in answered.Fields)
-            {
-                Record(lifetime, [field.Entry], client, AuditLog.Wire(answered.Method), field.Item);
-            }
-        }
-        else if (reply.Decision == AuditDecision.Granted)
-        {
-            _environments?.Narrate?.Invoke($"refused a set for {client}: {_unrecordedNarration}");
-        }
-
-        return answered;
+        // A set releases several values in one reply, and one ticket names one value. Refused whole
+        // until each field can carry its own ticket, so no field crosses before that is true.
+        return ValueTask.FromResult(Answer(
+            SetRefused(AuditMethod.Blocked, "linked sets are not released while credential tickets are in use", [])));
     }
 
     private static SetReply SetRefused(AuditMethod method, string reason, IReadOnlyList<string> entries) => new()

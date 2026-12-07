@@ -41,10 +41,10 @@ Out of scope: same-user attackers reading unlocked memory, audit records and key
 
 | Adversary | What it can do | Threats |
 |---|---|---|
-| The model, and the agent it drives | Compose requests from attacker-written context, write a request's reason, use every tool its bridge offers, and with a shell run `keypaste` itself | T-2, T-4, T-8, T-11, T-35, T-41, T-43, T-54 to T-57, T-65 |
+| The model, and the agent it drives | Compose requests from attacker-written context, write a request's reason, use every tool its bridge offers, redeem or print a ticket, and with a shell run `keypaste` itself | T-2, T-4, T-8, T-11, T-35, T-41, T-43, T-54 to T-57, T-65, T-71 |
 | Anyone who can write the vault | Plant titles, fields, tags and values through a shared, synced or KeePassXC-edited copy | T-1, T-13, T-43 |
 | An impersonating MCP client | Start the bridge under any name or label | T-3, T-14, T-36 |
-| A same-user process | Everything in assumption 1 | T-14, T-15, T-30, T-34, T-42, T-48, T-50, T-62, T-63, T-68, T-69 |
+| A same-user process | Everything in assumption 1 | T-14, T-15, T-30, T-34, T-42, T-48, T-50, T-62, T-63, T-68, T-69, T-71 |
 | Another local user | Bind or pre-create the approver's pipe | T-10, T-29 |
 | Someone holding a copy of the vault | Guess its password offline | T-20, T-27, T-37 |
 | Someone at or watching the screen | Walk up, look, record, read notifications | T-23, T-25, T-51 |
@@ -770,6 +770,16 @@ On the terminal's side, `keypaste hook export` never opens the vault, answers on
 
 **Status.** Planned (D.10), with its tests.
 
+### T-71 — A ticket is redeemed by someone else, or after the session that issued it
+
+**Threat.** The agent, or any process that can read its conversation or its command line, takes the ticket a person approved and redeems it, once or repeatedly inside its window; or a ticket issued before a lock is redeemed after one.
+
+**Mitigation.** A ticket is 32 random bytes, names one field of one item, and belongs to the session that issued it. The app's Settings chooses one-time, or 5, 30 or 60 minutes (30 by default): a one-time ticket is removed on its first redemption, a timed one stays until its window closes. Every ticket is cleared when the vault locks. `keypaste redeem` prints the value only to the calling process, through the owner's existing pipe; the value never crosses to the bridge. The audit log records the issuance and each redemption, never the ticket or the value.
+
+**Limit.** A ticket is a bearer credential. Whoever holds a one-time ticket before it is used, or a timed one before its window closes, can redeem it, again and again while the window lasts, including the agent that was given it; a process that reads the redeemed value can copy it. keypaste cannot tell whether the process that redeemed is the one the person had in mind. A TOTP code is returned directly, not by ticket, because any ticket window would outlive the code.
+
+**Status.** Unreleased.
+
 ## Known limits
 
 Each entry states its own limits. These cut across many of them.
@@ -777,6 +787,7 @@ Each entry states its own limits. These cut across many of them.
 - **Same-user processes are outside protection** (assumption 1). An Allow, a pairing's key or a launch pass lets such a process take values without a keystroke (T-14, T-42, T-50).
 - **No in-memory secrecy.** keypaste makes no claim that memory is cleared (T-18).
 - **A released value stays released.** Locking does not revoke values already delivered, and nothing revokes a credential at its issuer or removes a client's copy (T-12, T-56).
+- **A ticket is a bearer credential.** Whoever holds it before it is spent can redeem it, including the agent it was issued to, and the value `keypaste redeem` prints belongs to that process (T-71).
 - **The audit log is tamper-evident, not tamper-proof**, and keypaste stores no anchor for it (T-5).
 - **Agent labels are not authenticated** (T-3, T-36).
 - **Who sent and who opened a share link is keypaste.com's word**, not signed by the apps: a compromised service could misreport either (T-33).

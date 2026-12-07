@@ -8,6 +8,7 @@ using Keypaste.Core.Audit;
 using Keypaste.Core.Ipc;
 using Keypaste.Core.Linking;
 using Keypaste.Core.Login;
+using Keypaste.Core.Ownership;
 using Keypaste.Core.Recent;
 using Keypaste.Core.Settings;
 
@@ -27,6 +28,11 @@ internal sealed record LogKeepChoice(int Days, string Label);
 /// <param name="Days">The value written to <c>app.toml</c>, 0 for off.</param>
 /// <param name="Label">How it reads in the list.</param>
 internal sealed record ExpiryReminderChoice(int Days, string Label);
+
+/// <summary>One offered ticket validity.</summary>
+/// <param name="Value">The value written to <c>app.toml</c>.</param>
+/// <param name="Label">How it reads in the list.</param>
+internal sealed record TicketChoice(TicketValidity Value, string Label);
 
 /// <summary>One vault General offers agents and the CLI, or None.</summary>
 /// <param name="Path">The vault's file, or null for None.</param>
@@ -73,6 +79,7 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable,
 
     private AppSettings _settings;
     private IdleChoice _idle;
+    private TicketChoice _ticket;
     private LogKeepChoice _keepLog;
     private ExpiryReminderChoice _expiryReminder;
     private AppTheme _theme;
@@ -112,6 +119,8 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable,
 
         IdleChoices = ChoicesFor(_settings.IdleTimeoutSeconds);
         _idle = IdleChoices.Single(choice => choice.Seconds == _settings.IdleTimeoutSeconds);
+        TicketChoices = OfferedTickets;
+        _ticket = TicketChoices.Single(choice => choice.Value == _settings.TicketValidity);
         KeepLogChoices = KeepChoicesFor(_settings.KeepLogDays);
         _keepLog = KeepLogChoices.Single(choice => choice.Days == _settings.KeepLogDays);
         ExpiryReminderChoices = ReminderChoicesFor(_settings.ExpiryReminderDays);
@@ -219,6 +228,32 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable,
     /// <summary>The three theme choices; System follows the operating system.</summary>
     internal static IReadOnlyList<AppTheme> Themes { get; } =
         [AppTheme.System, AppTheme.Light, AppTheme.Dark];
+
+    /// <summary>How long a ticket an agent receives stays redeemable, and whether it may be redeemed more than once.</summary>
+    internal static IReadOnlyList<TicketChoice> OfferedTickets { get; } =
+    [
+        new(TicketValidity.OneTime, "One-time"),
+        new(TicketValidity.FiveMinutes, "5 minutes"),
+        new(TicketValidity.ThirtyMinutes, "30 minutes"),
+        new(TicketValidity.OneHour, "1 hour"),
+    ];
+
+    /// <summary>The ticket validities this screen offers.</summary>
+    internal IReadOnlyList<TicketChoice> TicketChoices { get; }
+
+    /// <summary>How long a ticket an agent receives stays redeemable; applied to the next ticket, and to the session at once.</summary>
+    internal TicketChoice Ticket
+    {
+        get => _ticket;
+        set
+        {
+            if (value is not null && SetProperty(ref _ticket, value))
+            {
+                _session.TicketValidity = value.Value;
+                Persist(_settings with { TicketValidity = value.Value });
+            }
+        }
+    }
 
     /// <summary>How long the app may sit untouched.</summary>
     internal IdleChoice Idle

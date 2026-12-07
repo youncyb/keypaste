@@ -994,4 +994,6 @@
   <data name="Stage" xml:space="preserve"><value>Stage</value></data>
   <data name="RenameStageLabel" xml:space="preserve"><value>Rename stage…</value></data>
   <data name="Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="TicketValidity" xml:space="preserve"><value>Ticket validity</value></data>
+  <data name="TicketValidityHelp" xml:space="preserve"><value>How long a ticket an agent receives stays redeemable. A timed ticket can be redeemed more than once inside its window; 30 minutes by default.</value></data>
 </root>

@@ -116,8 +116,9 @@ What keypaste holds to under the [laws](#security-laws), and what it can't preve
 ### Agent access
 
 - A value is released only on your answer or a rule you set: per-category Ask, Allow or Block, Ask by default, with each Allow confirmed in the app (unreleased), or a `policy.toml` rule (v0.3.0) [T-12] [T-15].
-- One approval releases one field (v0.3.0), or one field or attachment (unreleased).
-- A linked set of up to four fields is allowed together, asked every time, and logged one line per field (unreleased) [T-56].
+- One approval releases one field (v0.3.0). Unreleased, a field reaches an agent as a ticket its own process redeems once; an attachment is refused while tickets are in use.
+- A ticket names one field of one item. The app's Settings chooses one-time, or 5, 30 or 60 minutes (30 by default); a one-time ticket is spent on its first redemption, a timed one can be redeemed more than once inside its window. Every ticket ends with the session that issued it. The audit log records the issuance and each redemption, never the ticket or the value (unreleased) [T-71].
+- A linked set of up to four fields is allowed together, asked every time, and logged one line per field (v0.3.0) [T-56]. Unreleased, it is refused whole while tickets are in use, since one ticket names one value.
 - `keypaste run` from a terminal, while the app or `keypaste approve` holds the vault unlocked, and the `run` tool get a whole env set for a child process, asked every time and logged by that holder. With nothing holding the vault, with its standard input piped, or with `--no-session`, `keypaste run` opens the vault itself with the master password, unlogged as in v0.3.0, so a password piped to it is read and never left for the child (unreleased) [T-30] [T-35].
 - Copy as .env in the app puts a stage's values on the clipboard, all or none, through the countdown that clears it and with the secret markers; a protected stage asks first (unreleased) [T-19] [T-66].
 - The shell hook loads a mapped folder's stage into an interactive terminal only through the app or `keypaste approve`, after you allow that terminal, and reloads it there unasked only until the vault locks. A protected stage never loads, a terminal an AI agent's markers name gets nothing, and every load is logged before it is released (unreleased) [T-65].

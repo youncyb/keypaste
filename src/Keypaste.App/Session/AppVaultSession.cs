@@ -100,13 +100,15 @@ internal sealed class AppVaultSession : IDisposable, IIdleWatched, IWatchedVault
     /// <param name="home">keypaste's home, where the vault's claim is kept; null resolves it as the app does.</param>
     /// <param name="hardwareKeys">What reaches hardware keys, or null where none can be reached.</param>
     /// <param name="quickUnlock">What a quick unlock asks, Windows Hello or Touch ID, or null where the app offers none.</param>
+    /// <param name="ticketValidity">How long a ticket an agent receives stays redeemable, or null for the app's default.</param>
     internal AppVaultSession(
         KeyDerivationPolicy keyDerivation,
         TimeProvider clock,
         TimeSpan? idleTimeout = null,
         string? home = null,
         IChallengeResponseDevice? hardwareKeys = null,
-        IQuickUnlockKeys? quickUnlock = null)
+        IQuickUnlockKeys? quickUnlock = null,
+        TicketValidity? ticketValidity = null)
     {
         ArgumentNullException.ThrowIfNull(keyDerivation);
         ArgumentNullException.ThrowIfNull(clock);
@@ -114,6 +116,7 @@ internal sealed class AppVaultSession : IDisposable, IIdleWatched, IWatchedVault
         KeyDerivation = keyDerivation;
         _clock = clock;
         _idleTimeout = Clamp(idleTimeout ?? DefaultIdleTimeout);
+        TicketValidity = ticketValidity ?? TicketValidityRules.Default;
         _home = home ?? KeypasteHome.Resolve(Environment.GetEnvironmentVariable(KeypasteHome.EnvironmentVariable));
         HardwareKeys = hardwareKeys;
         QuickUnlock = quickUnlock is null ? null : new QuickUnlockCopies(quickUnlock);
@@ -122,6 +125,9 @@ internal sealed class AppVaultSession : IDisposable, IIdleWatched, IWatchedVault
 
     /// <summary>What vaults are created with and called weak against.</summary>
     internal KeyDerivationPolicy KeyDerivation { get; }
+
+    /// <summary>How long a ticket an agent receives stays redeemable, and whether it may be redeemed more than once; changed at once from Settings.</summary>
+    internal TicketValidity TicketValidity { get; set; }
 
     /// <summary>What reaches hardware keys, or null where none can be reached.</summary>
     internal IChallengeResponseDevice? HardwareKeys { get; }

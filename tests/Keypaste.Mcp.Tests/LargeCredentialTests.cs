@@ -211,7 +211,8 @@ public sealed class LargeCredentialTests : IAsyncLifetime
             ToolText.CredentialToolName, AskForThePassword(), cancellationToken: Token);
 
         Assert.False(next.IsError);
-        Assert.Contains(_passwordSentinel, TextOf(next), StringComparison.Ordinal);
+        Assert.DoesNotContain(_passwordSentinel, TextOf(next), StringComparison.Ordinal);
+        Assert.Contains("keypaste redeem", TextOf(next), StringComparison.Ordinal);
 
         Assert.Equal(["undeliverable", "prompt"], LinesOf(harness).Select(line => line.Method));
     }

@@ -911,7 +911,8 @@ internal sealed partial class App : Application, IDisposable
             preferences.IdleTimeout,
             home,
             HardwareKeys(),
-            QuickUnlockKeys is { } keys ? keys() : MachineKeys(home));
+            QuickUnlockKeys is { } keys ? keys() : MachineKeys(home),
+            ticketValidity: preferences.TicketValidity);
     }
 
     // One for the process, since Touch ID deletes what an earlier run under this home left when it is made.

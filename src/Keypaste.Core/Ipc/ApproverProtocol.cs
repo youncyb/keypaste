@@ -56,6 +56,7 @@ public static partial class ApproverProtocol
     internal const string WithdrawKind = "withdraw";
     internal const string EditKind = "edit";
     internal const string ItemExistsKind = "item-exists";
+    internal const string TicketRedeemKind = "ticket-redeem";
 
     /// <summary>Stands in for a reply whose own envelope will not fit a frame.</summary>
     /// <remarks>
@@ -462,6 +463,7 @@ public static partial class ApproverProtocol
                 WithdrawKind => ApproverMessageKind.Withdraw,
                 EditKind => ApproverMessageKind.Edit,
                 ItemExistsKind => ApproverMessageKind.ItemExists,
+                TicketRedeemKind => ApproverMessageKind.TicketRedeem,
                 BrowserPairKind => ApproverMessageKind.BrowserPair,
                 BrowserCheckKind => ApproverMessageKind.BrowserCheck,
                 BrowserListKind => ApproverMessageKind.BrowserList,
@@ -547,6 +549,7 @@ public static partial class ApproverProtocol
                 ClientName = Optional(root, "client"),
                 ClientVersion = Optional(root, "client_version"),
                 ClientLabel = Optional(root, "client_label"),
+                Ticket = TrueOnly(root, "ticket"),
                 Vault = vault,
                 Session = session,
             };
@@ -647,10 +650,11 @@ public static partial class ApproverProtocol
 
             var granted = string.Equals(decision, "granted", StringComparison.Ordinal);
             var value = Optional(root, "value");
+            var ticket = Optional(root, "ticket");
 
-            // A granted reply with nothing in it is not a grant. Refusing here rather than handing
-            // an agent an empty credential keeps the one path that releases a secret honest.
-            if (granted && value is not { Length: > 0 })
+            // A granted reply with neither a value nor a ticket is not a grant. Refusing here rather
+            // than handing an agent an empty credential keeps the one path that releases a secret honest.
+            if (granted && value is not { Length: > 0 } && ticket is not { Length: > 0 })
             {
                 return false;
             }
@@ -663,6 +667,9 @@ public static partial class ApproverProtocol
                 CodeSeconds = codeSeconds,
                 Entry = Optional(root, "entry"),
                 Value = granted ? value : null,
+                Ticket = granted ? ticket : null,
+                TicketSeconds = granted ? OptionalInteger(root, "ticket_seconds", 0) : 0,
+                TicketReusable = granted && TrueOnly(root, "ticket_reusable"),
                 Session = Optional(root, "session"),
                 Recorded = TrueOnly(root, "recorded"),
             };
@@ -989,6 +996,48 @@ public static partial class ApproverProtocol
             }
 
             reply = new LockReply(locked, reason);
+            return true;
+        }
+    }
+
+    /// <summary>Encodes an agent's request to collect the value a ticket names.</summary>
+    /// <param name="request">The ticket and the attachment it is made under.</param>
+    /// <returns>The frame's bytes, without a delimiter.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="request"/> is null.</exception>
+    public static byte[] Encode(RedeemRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return JsonSerializer.SerializeToUtf8Bytes(new TicketRedeemRequestFrame(request), Wire.TicketRedeemRequestFrame);
+    }
+
+    /// <summary>Decodes a request to collect the value a ticket names.</summary>
+    /// <param name="frame">The frame's bytes.</param>
+    /// <param name="request">The decoded request.</param>
+    /// <returns><see langword="true"/> when the frame was a well-formed ticket redemption.</returns>
+    public static bool TryDecode(ReadOnlySpan<byte> frame, [NotNullWhen(true)] out RedeemRequest? request)
+    {
+        request = null;
+
+        if (!TryParse(frame, out var document))
+        {
+            return false;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+
+            if (!IsKind(root, TicketRedeemKind)
+                || !TryString(root, "vault", out var vault)
+                || !TryString(root, "session", out var session)
+                || !TryString(root, "ticket", out var ticket)
+                || ticket.Length is 0 or > 128)
+            {
+                return false;
+            }
+
+            request = new RedeemRequest { Ticket = ticket, Vault = vault, Session = session };
             return true;
         }
     }
@@ -2051,4 +2100,11 @@ public static partial class ApproverProtocol
 
     private static string? Optional(JsonElement root, string name) =>
         TryString(root, name, out var value) ? value : null;
+
+    private static int OptionalInteger(JsonElement root, string name, int fallback) =>
+        root.TryGetProperty(name, out var element)
+        && element.ValueKind == JsonValueKind.Number
+        && element.TryGetInt32(out var value)
+            ? value
+            : fallback;
 }

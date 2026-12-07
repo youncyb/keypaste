@@ -36,7 +36,8 @@ public sealed class ConnectionCheckTests
 
         Assert.Equal(McpCheckOutcome.Granted, answer.Outcome);
         Assert.DoesNotContain(FakeApprover.Sentinel, answer.ToString(), StringComparison.Ordinal);
-        Assert.Contains(FakeApprover.Sentinel, harness.Transcript, StringComparison.Ordinal);
+        Assert.DoesNotContain(FakeApprover.Sentinel, harness.Transcript, StringComparison.Ordinal);
+        Assert.Contains("kp_t_", harness.Transcript, StringComparison.Ordinal);
 
         var request = Assert.Single(harness.Approver.Received);
         Assert.Equal(McpConnectionCheck.Reason, request.Reason);

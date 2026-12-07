@@ -11,6 +11,7 @@ keypaste <command> [flags]
 | Command | Does | More |
 |---|---|---|
 | `get` | Copies an item's password, or another field, to the clipboard, or prints it with `--reveal`. `--field` reads another field, such as `username`, `url`, `notes` or a custom field, and `--attachment <name> -o <file>` saves an attachment to a new file. | |
+| `redeem` | Collects the value a credential ticket names, once, and prints it to standard output. The ticket comes from an agent's `request_credential`. | [The bridge and its tools](../mcp.md#credentials-arrive-as-tickets) |
 | `show` | Shows an item's fields, attachments and tags; secrets with `--reveal`. | |
 | `set` | Creates an item, or changes its password or any other part. The password is asked for, read from standard input or generated with `--generate`, and never printed. `--username`, `--url` and `--notes` set those in one change; a new item asks for its password too, and an item already there only with `--password`. `--field` sets custom fields, and `--attach <file>` adds or replaces an attachment. `--generate` changes the vault only, so change the password at the site or provider too; it takes `generate`'s flags, which `keypaste generate --help` lists. | |
 | `rm` | Moves an item to the Trash, or deletes it when the vault has no Trash. `--field` removes one custom field and `--attachment` one attachment; history keeps both. | |

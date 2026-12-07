@@ -161,12 +161,14 @@ public sealed class LargeVaultListingTests : IAsyncLifetime
         _human.Answer = ApprovalAnswer.ApprovedOnce;
 
         var first = await client.CallToolAsync(ToolText.CredentialToolName, Ask(), cancellationToken: Token);
-        Assert.Contains(_sentinel, TextOf(first), StringComparison.Ordinal);
+        Assert.DoesNotContain(_sentinel, TextOf(first), StringComparison.Ordinal);
+        Assert.Contains("keypaste redeem", TextOf(first), StringComparison.Ordinal);
 
         await client.CallToolAsync(ToolText.ListToolName, cancellationToken: Token);
 
         var again = await client.CallToolAsync(ToolText.CredentialToolName, Ask(), cancellationToken: Token);
-        Assert.Contains(_sentinel, TextOf(again), StringComparison.Ordinal);
+        Assert.DoesNotContain(_sentinel, TextOf(again), StringComparison.Ordinal);
+        Assert.Contains("keypaste redeem", TextOf(again), StringComparison.Ordinal);
 
         Assert.Equal(["prompt", "exposure", "prompt"], MethodsOf(harness));
         Assert.Equal(2, _human.Asked);

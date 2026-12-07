@@ -612,6 +612,7 @@ internal sealed class SessionHost : IDisposable
                     AuditPath = auditPath,
                     KeepLogDays = () => Core.Settings.LogRetention.KeptDays(session.Home),
                     LockNow = requestLock,
+                    TicketValidity = () => session.TicketValidity,
                     Clock = session.Clock,
 
                     // A terminal's edit, once the person allows it in the prompt window, is saved

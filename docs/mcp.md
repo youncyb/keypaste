@@ -53,9 +53,9 @@ With no `--expose`, the bridge sees only `tag:env:*`: the variables of items tag
 |---|---|
 | `list_entry_names` | Lists the items the agent can see, with their fields and environments. Never a value. |
 | `find_access` | Searches by text, host, kind, environment or a related item. Never a value ([THREATS](../THREATS.md) T-55). |
-| `request_credential` | Asks for one field, or an item's current TOTP code. |
-| `request_linked_set` | Asks for two to four related fields at once: all or none ([Approvals](approvals.md#linked-sets), T-56). |
-| `request_attachment` | Asks for one attachment, up to 5 MiB. |
+| `request_credential` | Asks for one field, answered with a ticket, or an item's current TOTP code. |
+| `request_linked_set` | Asks for two to four related fields at once: all or none ([Approvals](approvals.md#linked-sets), T-56). Refused while tickets are in use. |
+| `request_attachment` | Asks for one attachment, up to 5 MiB. Refused while tickets are in use. |
 | `request_save` | Asks you to save a value; the agent learns only whether it was saved (T-54). |
 | `request_item_change` | Asks to move an item to Trash, mark it expired or delete one it created; tags `needs-update` without asking ([Approvals](approvals.md#item-changes), T-57). |
 | `run` | Runs a command with secrets, with `--allow-run` ([below](#running-a-command-with-secrets---allow-run)). |
@@ -63,6 +63,23 @@ With no `--expose`, the bridge sees only `tag:env:*`: the variables of items tag
 With several vaults, through `--vault`s or `--all-vaults`, results name each item's vault, and a request takes `vault` when a name is in more than one.
 
 Item names are data: anyone who can edit the vault can use them for prompt injection ([THREATS](../THREATS.md) T-1).
+
+## Credentials arrive as tickets
+
+`request_credential` does not return the value. A person's yes, or an Allow rule, issues a ticket instead:
+`kp_t_…`. The app's Settings chooses how long it lives: one-time, or 5, 30 or 60 minutes, 30 by default. A
+one-time ticket is spent on its first redemption; a timed ticket can be redeemed more than once inside its
+window. The agent's script collects the value with `keypaste redeem <ticket>`, which attaches to the process
+holding the vault and prints the value to standard output. The value crosses neither the pipe to the bridge
+nor the agent's conversation.
+
+A ticket names one field of one item and ends with the session that issued it, so a lock clears every one.
+The audit log records the issuance and each redemption, never the ticket or the value. A TOTP code is the
+exception: it is returned directly, because a five-minute or longer ticket would outlive it.
+
+`request_linked_set` and `request_attachment` are refused while tickets are in use. A set would release
+several values in one reply, and an attachment's bytes do not fit the one frame a credential reply is bounded
+to. Ask for one field at a time with `request_credential`.
 
 ## Running a command with secrets (`--allow-run`)
 

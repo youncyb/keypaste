@@ -179,7 +179,7 @@ public sealed class ConcurrentRequestsTests
         var after = await PromptlyAsync(Call(client, "env/dev/AFTER"), "the bridge was wedged by its busy lanes");
 
         Assert.False(after.IsError);
-        Assert.Contains(FakeApprover.Sentinel, TextOf(after), StringComparison.Ordinal);
+        Assert.Equal(FakeApprover.Sentinel, TicketAssertions.Redeem(harness, after));
 
         foreach (var line in harness.AuditLines().Where(line => line.Contains("\"method\":\"busy\"", StringComparison.Ordinal)))
         {

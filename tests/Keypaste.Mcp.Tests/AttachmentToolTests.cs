@@ -56,7 +56,7 @@ public sealed class AttachmentToolTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_approved_attachment_reaches_the_agent_as_base64_and_is_logged_once()
+    public async Task An_attachment_is_refused_while_credential_tickets_are_in_use()
     {
         await using var harness = new McpHarness(PipeName, _vault!.Path);
         var client = await harness.StartAsync();
@@ -64,12 +64,13 @@ public sealed class AttachmentToolTests : IAsyncLifetime
 
         var result = await Ask(client, "deploy.p12");
 
-        Assert.False(result.IsError);
-        Assert.Equal(Convert.ToBase64String(_certificate), result.StructuredContent!.Value.GetProperty("base64").GetString());
-        Assert.Equal("attachment deploy.p12", _human.Field);
+        Assert.True(result.IsError);
+        Assert.Null(result.StructuredContent);
+        Assert.Null(_human.Field);
         Assert.Empty(harness.AuditLines());
         var line = Assert.Single(_log!.Lines());
-        Assert.Equal(("granted", "attachment"), (line.GetProperty("decision").GetString(), line.GetProperty("args").GetProperty("field").GetString()));
+        Assert.Equal("denied", line.GetProperty("decision").GetString());
+        Assert.Equal("blocked", line.GetProperty("method").GetString());
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Keypaste.Core.Audit;
+using Keypaste.Core.Ownership;
 using Keypaste.Core.Recent;
 using Keypaste.Infrastructure;
 
@@ -122,6 +123,8 @@ public sealed record AppSettings
     internal const string AccountVaultPathKey = "path";
     internal const string UpdatesSectionName = "updates";
     internal const string CheckForUpdatesKey = "check_automatically";
+    internal const string TicketsSectionName = "tickets";
+    internal const string TicketValidityKey = "validity_minutes";
 
     /// <summary>How many days before an item expires Recommendations lists it, until chosen.</summary>
     public const int DefaultExpiryReminderDays = 14;
@@ -149,6 +152,7 @@ public sealed record AppSettings
     private readonly int _idleTimeoutSeconds;
     private readonly int _keepLogDays = AuditRetention.DefaultDays;
     private readonly int _expiryReminderDays = DefaultExpiryReminderDays;
+    private readonly TicketValidity _ticketValidity = TicketValidityRules.Default;
 
     /// <summary>What the app runs as when there is nothing usable to read.</summary>
     /// <remarks>
@@ -239,6 +243,15 @@ public sealed record AppSettings
     /// <summary>Whether the desktop app asks dl.keypaste.com for a new version at launch and once a day; on until turned off.</summary>
     /// <remarks>In its own section, <c>[[updates]]</c>, written only once turned off, since <c>[[settings]]</c> already holds seven of the eight keys a section may.</remarks>
     public bool CheckForUpdates { get; init; } = true;
+
+    /// <summary>How long a ticket an agent receives stays redeemable, and whether it may be redeemed more than once: 0 one-time, 5, 30 or 60 minutes.</summary>
+    /// <value>One of the four choices; any other number is brought to the closest choice at or above it.</value>
+    /// <remarks>In its own section, <c>[[tickets]]</c>, since <c>[[settings]]</c> already holds its keys.</remarks>
+    public TicketValidity TicketValidity
+    {
+        get => _ticketValidity;
+        init => _ticketValidity = TicketValidityRules.Clamp((int)value);
+    }
 
     /// <summary>Reads the preferences.</summary>
     /// <param name="path">The file, from <see cref="KeypasteHome.SettingsPath"/>.</param>
@@ -335,6 +348,12 @@ public sealed record AppSettings
             && updates.TryGet(CheckForUpdatesKey, out var check) && check.Value.Kind == TomlValueKind.Number)
         {
             settings = settings with { CheckForUpdates = check.Value.Number != 0 };
+        }
+
+        if (document.Tables.FirstOrDefault(IsTicketsSection) is { } tickets
+            && tickets.TryGet(TicketValidityKey, out var validity) && validity.Value.Kind == TomlValueKind.Number)
+        {
+            settings = settings with { TicketValidity = TicketValidityRules.Clamp(validity.Value.Number) };
         }
 
         if (document.Tables.FirstOrDefault(IsShortcutSection) is { } shortcut)
@@ -479,6 +498,7 @@ public sealed record AppSettings
         var appearance = existing.Tables.FirstOrDefault(IsAppearanceSection);
         var shortcut = existing.Tables.FirstOrDefault(IsShortcutSection);
         var updates = existing.Tables.FirstOrDefault(IsUpdatesSection);
+        var tickets = existing.Tables.FirstOrDefault(IsTicketsSection);
 
         try
         {
@@ -557,12 +577,22 @@ public sealed record AppSettings
                 }
             }
 
+            if (tickets is not null || settings.TicketValidity != TicketValidityRules.Default)
+            {
+                writer.BlankLine().Table(TicketsSectionName).Number(TicketValidityKey, (int)settings.TicketValidity, "minutes a ticket is valid: 0 one-time, 5, 30 or 60; a timed ticket can be redeemed more than once inside its window");
+
+                if (tickets is not null && !TryWrite(writer, tickets.Pairs.Where(pair => !string.Equals(pair.Key, TicketValidityKey, StringComparison.Ordinal))))
+                {
+                    return false;
+                }
+            }
+
             foreach (var vault in settings.AccountVaults.Where(CanRecord))
             {
                 writer.BlankLine().Table(AccountVaultSectionName).Text(AccountVaultPathKey, RecentVaults.Portable(vault), _accountVaultComment);
             }
 
-            foreach (var table in existing.Tables.Where(other => !ReferenceEquals(other, section) && !ReferenceEquals(other, window) && !ReferenceEquals(other, log) && !ReferenceEquals(other, recommendations) && !ReferenceEquals(other, appearance) && !ReferenceEquals(other, shortcut) && !ReferenceEquals(other, updates) && !IsAccountVaultSection(other)))
+            foreach (var table in existing.Tables.Where(other => !ReferenceEquals(other, section) && !ReferenceEquals(other, window) && !ReferenceEquals(other, log) && !ReferenceEquals(other, recommendations) && !ReferenceEquals(other, appearance) && !ReferenceEquals(other, shortcut) && !ReferenceEquals(other, updates) && !ReferenceEquals(other, tickets) && !IsAccountVaultSection(other)))
             {
                 writer.BlankLine().Table(table.Name);
 
@@ -646,6 +676,8 @@ public sealed record AppSettings
     private static bool IsUpdatesSection(TomlTable table) => string.Equals(table.Name, UpdatesSectionName, StringComparison.Ordinal);
 
     private static bool IsShortcutSection(TomlTable table) => string.Equals(table.Name, ShortcutSectionName, StringComparison.Ordinal);
+
+    private static bool IsTicketsSection(TomlTable table) => string.Equals(table.Name, TicketsSectionName, StringComparison.Ordinal);
 
     private static bool IsAccountVaultSection(TomlTable table) => string.Equals(table.Name, AccountVaultSectionName, StringComparison.Ordinal);
 

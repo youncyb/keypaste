@@ -483,7 +483,7 @@ public sealed class ServerToolsTests
     }
 
     [Fact]
-    public async Task WhenAPersonSaysYes_TheFieldValueReachesTheAgent()
+    public async Task WhenAPersonSaysYes_TheFieldValueIsTicketed()
     {
         await using var harness = new McpHarness();
         harness.Approver.StartApproving();
@@ -493,12 +493,14 @@ public sealed class ServerToolsTests
         var text = TextOf(result);
 
         Assert.False(result.IsError);
-        Assert.Contains(FakeApprover.Sentinel, text, StringComparison.Ordinal);
-        Assert.Contains("APPROVED", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(FakeApprover.Sentinel, text, StringComparison.Ordinal);
+        Assert.Contains("APPROVED ONCE", text, StringComparison.Ordinal);
+        Assert.Contains("keypaste redeem", text, StringComparison.Ordinal);
 
         // The terms it came with, which are the only thing standing between a released credential
         // and a model writing it into a commit message.
-        Assert.Contains("Do not print it", text, StringComparison.Ordinal);
+        Assert.Contains("Never print the ticket or the value", text, StringComparison.Ordinal);
+        Assert.Equal(FakeApprover.Sentinel, TicketAssertions.Redeem(harness, result));
     }
 
     /// <summary>
@@ -522,7 +524,7 @@ public sealed class ServerToolsTests
         var text = TextOf(result);
 
         Assert.False(result.IsError);
-        Assert.Contains(FakeApprover.Sentinel, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(FakeApprover.Sentinel, text, StringComparison.Ordinal);
         Assert.Contains("APPROVED without asking, because the user allows agents this kind of value", text, StringComparison.Ordinal);
         Assert.DoesNotContain("A person released", text, StringComparison.Ordinal);
 
@@ -530,7 +532,8 @@ public sealed class ServerToolsTests
         Assert.DoesNotContain("passwords", text, StringComparison.Ordinal);
 
         // And the terms still travel with it, exactly as on the prompted path.
-        Assert.Contains("Do not print it", text, StringComparison.Ordinal);
+        Assert.Contains("Never print the ticket or the value", text, StringComparison.Ordinal);
+        Assert.Equal(FakeApprover.Sentinel, TicketAssertions.Redeem(harness, result));
     }
 
     /// <summary>
@@ -848,10 +851,10 @@ public sealed class ServerToolsTests
 
     /// <summary>
     /// "Allow once" keeps nothing, so the agent is told the release covers this request only and
-    /// expires at once, rather than a lifetime nobody granted.
+    /// is named by a ticket valid for the app's default thirty minutes.
     /// </summary>
     [Fact]
-    public async Task AOnceRelease_SaysThisRequestOnly_AndExpiresInZero()
+    public async Task AnApprovedTicket_IsValidForThirtyMinutes()
     {
         await using var harness = new McpHarness();
         harness.Approver.StartApproving();
@@ -863,10 +866,14 @@ public sealed class ServerToolsTests
         Assert.False(result.IsError);
         Assert.Contains("APPROVED ONCE", text, StringComparison.Ordinal);
         Assert.Contains("for this request only", text, StringComparison.Ordinal);
-        Assert.Contains("Ask again if you need it again.", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("seconds", text, StringComparison.Ordinal);
-        Assert.Contains(FakeApprover.Sentinel, text, StringComparison.Ordinal);
-        Assert.Equal(0, result.StructuredContent!.Value.GetProperty("expires_in_seconds").GetInt32());
+        Assert.Contains("valid for 30 minutes", text, StringComparison.Ordinal);
+        Assert.Contains("more than once", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(FakeApprover.Sentinel, text, StringComparison.Ordinal);
+
+        var structured = result.StructuredContent!.Value;
+        Assert.Equal(1800, structured.GetProperty("expires_in_seconds").GetInt32());
+        Assert.True(structured.GetProperty("reusable").GetBoolean());
+        Assert.Equal(FakeApprover.Sentinel, TicketAssertions.Redeem(harness, result));
     }
 
     [Fact]
@@ -876,7 +883,7 @@ public sealed class ServerToolsTests
         harness.Approver.StartApproving(codeSeconds: 21);
         var client = await harness.StartAsync();
 
-        var result = await CallAsync(client, ToolText.CredentialToolName, Credential(entry: "env/dev/STRIPE_KEY"));
+        var result = await CallAsync(client, ToolText.CredentialToolName, Credential(entry: "env/dev/STRIPE_KEY", field: CredentialFields.Totp));
 
         Assert.Contains("stays current for 21 more seconds", TextOf(result), StringComparison.Ordinal);
         Assert.Equal(21, result.StructuredContent!.Value.GetProperty("expires_in_seconds").GetInt32());

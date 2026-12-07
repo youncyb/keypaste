@@ -832,6 +832,8 @@ public static class Strings
     public static string ThisVaultProtectsItsPasswordWithOlderSettings => Manager.GetString("ThisVaultProtectsItsPasswordWithOlderSettings", CultureInfo.CurrentUICulture)!;
     public static string ThisWeek => Manager.GetString("ThisWeek", CultureInfo.CurrentUICulture)!;
     public static string ThroughAnAgentOrATokenAXbc5a7a => Manager.GetString("ThroughAnAgentOrATokenAXbc5a7a", CultureInfo.CurrentUICulture)!;
+    public static string TicketValidity => Manager.GetString("TicketValidity", CultureInfo.CurrentUICulture)!;
+    public static string TicketValidityHelp => Manager.GetString("TicketValidityHelp", CultureInfo.CurrentUICulture)!;
     public static string Time => Manager.GetString("Time", CultureInfo.CurrentUICulture)!;
     public static string TimeDaysAgoShort => Manager.GetString("TimeDaysAgoShort", CultureInfo.CurrentUICulture)!;
     public static string TimeHoursAgoShort => Manager.GetString("TimeHoursAgoShort", CultureInfo.CurrentUICulture)!;
