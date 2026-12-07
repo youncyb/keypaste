@@ -106,7 +106,7 @@ public sealed class FindAccessToolTests
             cancellationToken: Token);
 
         Assert.Equal(handle, Assert.Single(harness.Approver.Received).Entry);
-        Assert.Contains(FakeApprover.Sentinel, TextOf(released), StringComparison.Ordinal);
+        Assert.Equal(FakeApprover.Sentinel, TicketAssertions.Redeem(harness, released));
         Assert.Empty(harness.AuditLines());
     }
 

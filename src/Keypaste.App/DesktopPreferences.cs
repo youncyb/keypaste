@@ -1,4 +1,5 @@
 using Keypaste.Core.Audit;
+using Keypaste.Core.Ownership;
 using Keypaste.Core.Settings;
 
 namespace Keypaste.App;
@@ -42,6 +43,9 @@ internal sealed class DesktopPreferences
     /// in, so there is no file that produces a session which stays open (SECURITY.md law 7).
     /// </remarks>
     internal TimeSpan IdleTimeout => TimeSpan.FromSeconds(Current.IdleTimeoutSeconds);
+
+    /// <summary>How long a ticket an agent receives stays redeemable, and whether it may be redeemed more than once.</summary>
+    internal TicketValidity TicketValidity => Current.TicketValidity;
 
     /// <summary>Whether minimizing the window counts as leaving.</summary>
     /// <remarks>

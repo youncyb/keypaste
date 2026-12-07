@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
 
@@ -69,6 +70,21 @@ internal sealed class AppTray : IDisposable
             // The menu bar draws a template image in its own ink, light or dark.
             MacOSProperties.SetIsTemplateIcon(_icon, OperatingSystem.IsMacOS());
             _icon.Clicked += (_, _) => _open.Command?.Press();
+
+            // Avalonia 12 registers a tray icon through the application's TrayIcons collection. Without this
+            // the icon exists with IsVisible true and never reaches the notification area.
+            if (Application.Current is { } application)
+            {
+                var icons = TrayIcon.GetIcons(application);
+
+                if (icons is null)
+                {
+                    icons = new TrayIcons();
+                    TrayIcon.SetIcons(application, icons);
+                }
+
+                icons.Add(_icon);
+            }
         }
 
         if (_icon is not null)
@@ -82,6 +98,11 @@ internal sealed class AppTray : IDisposable
 
     public void Dispose()
     {
+        if (_icon is not null && Application.Current is { } application)
+        {
+            TrayIcon.GetIcons(application)?.Remove(_icon);
+        }
+
         _icon?.Dispose();
         _icon = null;
     }

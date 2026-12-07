@@ -130,6 +130,39 @@ internal static class ToolResults
         StructuredContent = Structured(field, value, codeSeconds),
     };
 
+    /// <summary>The result naming a ticket instead of carrying a value.</summary>
+    /// <param name="field">Which field a person approved.</param>
+    /// <param name="ticket">The ticket that names it.</param>
+    /// <param name="seconds">How long the ticket has left; zero for a one-time ticket.</param>
+    /// <param name="reusable">Whether the ticket may be redeemed more than once inside its window.</param>
+    /// <param name="method">Whether a person answered this request or an Allow rule covered it.</param>
+    /// <returns>A success result carrying the ticket and the command that spends it, and no value.</returns>
+    internal static CallToolResult Ticket(string field, string ticket, int seconds, bool reusable, AuditMethod method) => new()
+    {
+        IsError = false,
+        Content = [new TextContentBlock { Text = ToolText.TicketIssued(field, ticket, seconds, reusable, method) }],
+        StructuredContent = StructuredTicket(field, ticket, seconds, reusable),
+    };
+
+    private static JsonElement StructuredTicket(string field, string ticket, int seconds, bool reusable)
+    {
+        using var buffer = new MemoryStream(256);
+
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("ticket", ticket);
+            writer.WriteNumber("expires_in_seconds", seconds);
+            writer.WriteBoolean("reusable", reusable);
+            writer.WriteString("field", field);
+            writer.WriteString("redeem", "keypaste redeem " + ticket);
+            writer.WriteEndObject();
+        }
+
+        using var parsed = JsonDocument.Parse(buffer.ToArray());
+        return parsed.RootElement.Clone();
+    }
+
     /// <summary>The result carrying a linked set a person released, under the same terms as <see cref="Release"/>.</summary>
     /// <param name="fields">Each field as the agent named it, the item by its own <c>entry</c> argument, with its value, in the order asked.</param>
     /// <returns>A success result carrying exactly those values and nothing else.</returns>

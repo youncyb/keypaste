@@ -8,10 +8,11 @@
 # "The credential crosses a process boundary" is the premise of the entire architecture, and a
 # premise nothing exercises is a premise nobody is checking.
 #
-# NEGATIVE CONTROL: this script fails if an approved request does not return the secret, if a
-# refused one does, if the secret ever reaches the audit log, if a request is answered with no
-# agent running, or if an answer's audit line does not name the session the agent unlocked. Removing any one of those checks leaves a script that passes while the flow is
-# broken. These checks must never be skipped or soft-passed.
+# NEGATIVE CONTROL: this script fails if an approved request does not return a ticket that redeems to the secret,
+# if a refused one returns anything, if the secret reaches the tool result or the audit log, if a request is
+# answered with no agent running, or if an answer's audit line does not name the session the agent unlocked.
+# Removing any one of those checks leaves a script that passes while the flow is broken. These checks must never
+# be skipped or soft-passed.
 set -euo pipefail
 
 readonly MASTER='ci-approval-master-pw'
@@ -143,12 +144,18 @@ ask 2 "$OUT" "$ERR"
 jq -e 'select(.id == 2) | .result.isError == false' <"$OUT" >/dev/null \
   || die "an approved request was reported as an error"
 
-grep -q "$SECRET" "$OUT" || die "an approved request did not return the credential"
+grep -q "$SECRET" "$OUT" && die "an approved request carried the credential itself"
 
-jq -e --arg s "$SECRET" 'select(.id == 2) | .result.structuredContent.value == $s' <"$OUT" >/dev/null \
-  || die "the structured result does not carry the released value"
-jq -e 'select(.id == 2) | .result.structuredContent.expires_in_seconds == 0' <"$OUT" >/dev/null \
-  || die "a request allowed once reported a lifetime nobody granted"
+TICKET="$(jq -r 'select(.id == 2) | .result.structuredContent.ticket // empty' <"$OUT")"
+[ -n "$TICKET" ] || die "an approved request returned no ticket"
+
+jq -e 'select(.id == 2) | (.result.structuredContent | has("value") | not)' <"$OUT" >/dev/null \
+  || die "the structured result carried the value beside the ticket"
+
+REDEEMED="$("$CLI" redeem "$TICKET" --vault "$VAULT" --approver "$PIPE")" \
+  || die "the ticket a person approved did not redeem"
+
+[ "$REDEEMED" = "$SECRET" ] || die "the ticket did not redeem to the released credential"
 
 # -------------------------------------------------------------------------------- the no path
 # A second bridge, so a second connection: the first one's process has
@@ -182,10 +189,17 @@ OUT="$WORK/field-stdout.txt"
 ERR="$WORK/field-stderr.txt"
 ask_field 4 OPENAI_API_KEY "$OUT" "$ERR" 30
 
-jq -e --arg s "$API_KEY" 'select(.id == 4) | .result.isError == false and .result.structuredContent.value == $s and .result.structuredContent.field == "OPENAI_API_KEY"' \
-  <"$OUT" >/dev/null || die "an approved OPENAI_API_KEY request did not return exactly its value"
-for other in "$API_PASSWORD" "$RECOVERY" "$SECRET"; do
-  grep -q "$other" "$OUT" && die "the custom-field release carried another field's value"
+jq -e 'select(.id == 4) | .result.isError == false and .result.structuredContent.field == "OPENAI_API_KEY" and (.result.structuredContent | has("value") | not)' \
+  <"$OUT" >/dev/null || die "an approved OPENAI_API_KEY request did not return a ticket for exactly its field"
+
+TICKET="$(jq -r 'select(.id == 4) | .result.structuredContent.ticket // empty' <"$OUT")"
+[ -n "$TICKET" ] || die "an approved OPENAI_API_KEY request returned no ticket"
+REDEEMED="$("$CLI" redeem "$TICKET" --vault "$VAULT" --approver "$PIPE")" \
+  || die "the custom field's ticket did not redeem"
+[ "$REDEEMED" = "$API_KEY" ] || die "the custom field's ticket did not redeem to its value"
+
+for other in "$API_PASSWORD" "$API_KEY" "$RECOVERY" "$SECRET"; do
+  grep -q "$other" "$OUT" && die "the custom-field release carried a value"
 done
 
 id=5
@@ -243,19 +257,22 @@ grep -q '"decision":"denied"'  "$AUDIT" || die "the refusal was not recorded as 
 grep -q '"label":"ci-probe"'   "$AUDIT" || die "the operator-supplied client label was not recorded"
 
 # The request with no agent reached no session; the agent's unlock wrote one signed marker, which lands among
-# the lines as its writer gets to it, and the later answers came from its own gate, under the session it unlocked.
+# the lines as its writer gets to it, and the later answers came from its own gate, under the session it
+# unlocked, each grant followed by its ticket's redemption.
 jq -e -s --arg s "$SESSION" \
   '([.[] | select(.tool == "audit_unlocked")] | length == 1 and .[0].session == $s)
    and ([.[] | select(.tool != "audit_unlocked")]
-   | length == 9
+   | length == 11
    and .[0].decision == "denied" and .[0].method == "no-approver" and (.[0] | has("session") | not)
-   and (.[1:4] | all(.method == "prompt" and .session == $s))
-   and .[1].decision == "granted" and .[2].decision == "denied"
-   and .[3].args.field == "OPENAI_API_KEY" and .[3].decision == "granted" and .[3].method == "prompt" and .[3].session == $s
-   and (.[4:8] | all(.args.field == "invalid" and .method == "invalid-request" and .decision == "denied"))
-   and .[8].tool == "run" and .[8].decision == "denied" and .[8].method == "prompt")' \
+   and .[1].decision == "granted" and .[1].method == "prompt" and .[1].session == $s
+   and .[2].decision == "granted" and .[2].method == "token" and .[2].session == $s and .[2].args.field == "password"
+   and .[3].decision == "denied" and .[3].method == "prompt" and .[3].session == $s
+   and .[4].args.field == "OPENAI_API_KEY" and .[4].decision == "granted" and .[4].method == "prompt" and .[4].session == $s
+   and .[5].args.field == "OPENAI_API_KEY" and .[5].decision == "granted" and .[5].method == "token" and .[5].session == $s
+   and (.[6:10] | all(.args.field == "invalid" and .method == "invalid-request" and .decision == "denied"))
+   and .[10].tool == "run" and .[10].decision == "denied" and .[10].method == "prompt")' \
   <"$AUDIT" >/dev/null \
-  || die "the audit lines do not show a sessionless denial, the unlock marker and prompts of the app's session $SESSION, the custom field, four invalid fields and a denied run"
+  || die "the audit lines do not show a sessionless denial, the unlock marker and prompts of the app's session $SESSION, the ticket redemptions, the custom field, four invalid fields and a denied run"
 
 # The one thing the log must never contain, on the one path where a credential existed to leak.
 grep -q "$SECRET" "$AUDIT" && die "the audit log contains the released credential"

@@ -56,6 +56,19 @@ public interface IApproverHandler
     /// <returns>The decision, and the field value on the one path that has one.</returns>
     ValueTask<CredentialReply> RequestAsync(CredentialRequest request, string connectionId, CancellationToken cancellationToken);
 
+    /// <summary>Collects the value a ticket names, once, inside its window.</summary>
+    /// <param name="request">The ticket and the attachment it is made under.</param>
+    /// <param name="connectionId">Who is asking.</param>
+    /// <param name="cancellationToken">Cancelled when the connection goes away.</param>
+    /// <returns>The value, or why it was not released. A handler that issues no tickets refuses.</returns>
+    ValueTask<CredentialReply> RedeemAsync(RedeemRequest request, string connectionId, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new CredentialReply
+        {
+            Decision = AuditDecision.Denied,
+            Method = AuditMethod.NoSession,
+            Reason = "this keypaste process does not redeem tickets",
+        });
+
     /// <summary>Decides an agent's linked set, asking a human before any of it leaves.</summary>
     /// <param name="request">The fields asked for, the anchor's first.</param>
     /// <param name="connectionId">Who is asking.</param>

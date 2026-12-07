@@ -223,8 +223,8 @@ public sealed class ListingSizeTests
     /// </summary>
     /// <remarks>
     /// It is printed into a CI run log, which is the one place a test's failure message is read by
-    /// people who were not running the test. The audit log and the transcript both hold the released
-    /// value by the time the listing is refused here, so a report that reached for either would say
+    /// people who were not running the test. The audit log and the transcript both hold the ticket
+    /// by the time the listing is refused here, so a report that reached for either would say
     /// so — which is why it reaches for neither.
     /// </remarks>
     [Fact]
@@ -251,7 +251,8 @@ public sealed class ListingSizeTests
             },
             cancellationToken: Token);
 
-        Assert.Contains(FakeApprover.Sentinel, TextOf(released), StringComparison.Ordinal);
+        Assert.False(released.IsError);
+        Assert.Contains("kp_t_", TextOf(released), StringComparison.Ordinal);
 
         var call = await ListingCall.ReadAsync(client, harness, Token);
 

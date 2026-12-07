@@ -142,8 +142,12 @@ internal sealed class RequestCredentialTool(
         return verdict.Released is not { } released
             ? ToolResults.Refuse(InVault(verdict.Route, verdict.Refusal ?? ToolText.Refusal(verdict.Method)))
             : attachment is not null
-                ? ToolResults.ReleaseAttachment(attachment, released.Value, verdict.Method)
-                : ToolResults.Release(released.Field, released.Value, released.CodeSeconds, verdict.Method);
+                ? ToolResults.ReleaseAttachment(attachment, released.Value!, verdict.Method)
+                : released.Ticket is { } ticket
+                    ? ToolResults.Ticket(released.Field, ticket, released.TicketSeconds, released.Reusable, verdict.Method)
+                    : string.Equals(released.Field, CredentialFields.Totp, StringComparison.Ordinal)
+                        ? ToolResults.Release(released.Field, released.Value!, released.CodeSeconds, verdict.Method)
+                        : ToolResults.Refuse(ToolText.TicketRequired);
     }
 
     /// <summary>
@@ -203,6 +207,10 @@ internal sealed class RequestCredentialTool(
                 // wrote in the client's configuration. Two labels collapsing to one display string
                 // would be a widening.
                 ClientLabel = options.ClientLabel,
+
+                // The value stops at the owner. A TOTP code is the exception: it is current for seconds,
+                // so a ticket would outlive it, and it is not a stored secret.
+                Ticket = attachment is null && !string.Equals(field, CredentialFields.Totp, StringComparison.Ordinal),
             },
             cancellationToken).ConfigureAwait(false);
 
@@ -277,7 +285,13 @@ internal sealed class RequestCredentialTool(
             };
         }
 
-        if (reply.Decision != AuditDecision.Granted || reply.Value is not { Length: > 0 })
+        Released? released = reply.Value is { Length: > 0 } value
+            ? new Released(field, value, reply.CodeSeconds, null, 0, false)
+            : reply.Ticket is { Length: > 0 } ticket
+                ? new Released(field, null, 0, ticket, reply.TicketSeconds, reply.TicketReusable)
+                : null;
+
+        if (reply.Decision != AuditDecision.Granted || released is null)
         {
             return new Verdict(AuditDecision.Denied, reply.Method, reply.Reason, ResolvedEntry: reply.Entry, Session: reply.Session)
             {
@@ -290,7 +304,7 @@ internal sealed class RequestCredentialTool(
             AuditDecision.Granted,
             reply.Method,
             reply.Reason,
-            new Released(field, reply.Value, reply.CodeSeconds),
+            released,
             ResolvedEntry: reply.Entry,
             Session: reply.Session)
         {
@@ -321,8 +335,8 @@ internal sealed class RequestCredentialTool(
             ? element.GetString() ?? string.Empty
             : string.Empty;
 
-    /// <summary>One field, released. The only shape in this file that can hold a credential.</summary>
-    private readonly record struct Released(string Field, string Value, int CodeSeconds);
+    /// <summary>One field, released as a ticket. The only shape in this file that can hold a credential.</summary>
+    private readonly record struct Released(string Field, string? Value, int CodeSeconds, string? Ticket, int TicketSeconds, bool Reusable);
 
     /// <summary>
     /// What was decided, in the two forms it is needed: the words for the log and the answer for

@@ -66,6 +66,9 @@ public sealed record SessionServerOptions
     /// <summary>Where the owner says what it decided, or null.</summary>
     public Action<string>? Narrate { get; init; }
 
+    /// <summary>How long a ticket this owner issues lives, and whether it may be redeemed more than once; read at each issuance.</summary>
+    public Func<TicketValidity> TicketValidity { get; init; } = static () => TicketValidityRules.Default;
+
     /// <summary>What time it is.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -219,6 +222,7 @@ public sealed class SessionServer : IDisposable
                 Unexpected = options.Unexpected,
                 Staging = options.Turns?.Files ?? new AttachmentStaging(),
                 Shares = options.Shares,
+                TicketPolicy = options.TicketValidity,
             };
 
             if (browsers is not null)

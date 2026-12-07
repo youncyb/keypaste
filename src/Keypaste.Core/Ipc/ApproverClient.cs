@@ -228,6 +228,24 @@ public sealed class ApproverClient : IAsyncDisposable
         return ApproverProtocol.Decoded<CredentialReply>(frame, ApproverProtocol.TryDecode);
     }
 
+    /// <summary>Collects the value a ticket names, once.</summary>
+    /// <param name="request">The ticket and the attachment it is made under.</param>
+    /// <param name="cancellationToken">Withdraws the request once it was sent; its reply is still returned.</param>
+    /// <returns>The value, or null when the approver could not be reached or understood.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="request"/> is null.</exception>
+    public async ValueTask<CredentialReply?> RedeemAsync(RedeemRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var frame = await ExchangeAsync(
+            ApproverProtocol.Encode(request),
+            cancellationToken,
+            withdrawable: true,
+            replyFrameBytes: MessageFramer.MaximumFrameBytes).ConfigureAwait(false);
+
+        return ApproverProtocol.Decoded<CredentialReply>(frame, ApproverProtocol.TryDecode);
+    }
+
     /// <summary>Asks for a project's env set.</summary>
     /// <param name="request">The project, command and directory.</param>
     /// <param name="cancellationToken">Cancels the exchange, which withdraws the question.</param>

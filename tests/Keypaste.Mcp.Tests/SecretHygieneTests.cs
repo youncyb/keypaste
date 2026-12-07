@@ -251,7 +251,7 @@ public sealed class SecretHygieneTests : IAsyncLifetime
     /// field comes back; the other three, which the same entry is carrying, do not.
     /// </summary>
     [Fact]
-    public async Task OnApproval_TheRequestedFieldComesBack_AndOnlyThat()
+    public async Task OnApproval_TheRequestedFieldIsTicketed_AndOnlyThat()
     {
         _human.Answer = ApprovalAnswer.ApprovedOnce;
 
@@ -263,7 +263,8 @@ public sealed class SecretHygieneTests : IAsyncLifetime
             var text = TextOf(result);
 
             Assert.False(result.IsError);
-            Assert.Contains(SentinelPassword, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(SentinelPassword, text, StringComparison.Ordinal);
+            Assert.Contains("keypaste redeem", text, StringComparison.Ordinal);
 
             // The three the agent did not ask for, from the very same entry. This is the assertion
             // a source that returned a whole VaultEntry would fail.
@@ -372,9 +373,13 @@ public sealed class SecretHygieneTests : IAsyncLifetime
 
         await using (harness)
         {
-            var text = TextOf(await client.CallToolAsync(ToolText.CredentialToolName, Ask(field: field), cancellationToken: Token));
+            var result = await client.CallToolAsync(ToolText.CredentialToolName, Ask(field: field), cancellationToken: Token);
+            var text = TextOf(result);
+            var released = Assert.IsType<System.Text.Json.JsonElement>(result.StructuredContent);
 
-            Assert.Contains(expected, text, StringComparison.Ordinal);
+            // The field asked for is the one the ticket names, and no value crossed to the agent.
+            Assert.Equal(field, released.GetProperty("field").GetString());
+            Assert.Contains("keypaste redeem", text, StringComparison.Ordinal);
 
             foreach (var other in _everySentinel.Where(s => !string.Equals(s, expected, StringComparison.Ordinal)))
             {
@@ -403,7 +408,8 @@ public sealed class SecretHygieneTests : IAsyncLifetime
             var text = TextOf(result);
 
             Assert.False(result.IsError, text);
-            Assert.Contains($"postgres://{SentinelUsername}:{SentinelApiKey}@db", text, StringComparison.Ordinal);
+            Assert.DoesNotContain($"postgres://{SentinelUsername}:{SentinelApiKey}@db", text, StringComparison.Ordinal);
+            Assert.Contains("keypaste redeem", text, StringComparison.Ordinal);
             Assert.Equal(automatic ? 0 : 1, _human.Asked);
 
             foreach (var other in _everySentinel.Where(each => each is not (SentinelUsername or SentinelApiKey)))
@@ -597,7 +603,8 @@ public sealed class SecretHygieneTests : IAsyncLifetime
             var text = TextOf(result);
 
             Assert.False(result.IsError, text);
-            Assert.Contains(SentinelPassword, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(SentinelPassword, text, StringComparison.Ordinal);
+            Assert.Contains("keypaste redeem", text, StringComparison.Ordinal);
 
             // Nobody was asked. Everything else in this class runs through a human who said yes;
             // this is the one where the count has to be zero.
@@ -632,7 +639,9 @@ public sealed class SecretHygieneTests : IAsyncLifetime
             var text = TextOf(result);
 
             Assert.False(result.IsError, text);
-            Assert.Contains(sentinel, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(sentinel, text, StringComparison.Ordinal);
+            Assert.Contains("keypaste redeem", text, StringComparison.Ordinal);
+            Assert.Equal(field, Assert.IsType<System.Text.Json.JsonElement>(result.StructuredContent).GetProperty("field").GetString());
             Assert.Equal(0, _human.Asked);
 
             foreach (var each in _everySentinel.Where(each => !string.Equals(each, sentinel, StringComparison.Ordinal)))

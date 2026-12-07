@@ -275,6 +275,7 @@ internal sealed partial class App : Application, IDisposable
         _searchShortcut = GlobalShortcutFor is { } system ? new SearchShortcut(system(), _preferences, SearchAtPersonsAct) : null;
         _preferences.Changed += OnPreferencesChanged;
         _window.Closing += OnMainWindowClosing;
+        _window.PropertyChanged += OnMainWindowPropertyChanged;
 
         _desktop = desktop;
 
@@ -461,6 +462,12 @@ internal sealed partial class App : Application, IDisposable
 
         _desktop.MainWindow ??= _window;
         DockIcon?.Invoke(true);
+
+        if (OperatingSystem.IsWindows())
+        {
+            _window.ShowInTaskbar = true;
+        }
+
         _window.Show();
 
         if (_window.WindowState == WindowState.Minimized)
@@ -602,12 +609,41 @@ internal sealed partial class App : Application, IDisposable
             ShowUnlock(Environment.GetEnvironmentVariable(KeypasteHome.EnvironmentVariable));
         }
 
+        if (OperatingSystem.IsWindows())
+        {
+            // A window hidden while minimized can leave its taskbar button behind; taking it away here is what
+            // makes minimizing look like closing to the tray rather than a second, invisible taskbar entry.
+            _window.ShowInTaskbar = false;
+        }
+
         _window.Hide();
 
         if (!unlocked)
         {
             DockIcon?.Invoke(false);
         }
+    }
+
+    /// <summary>
+    /// Hides the window into the tray when the person minimizes it on Windows, where the tray icon is already there.
+    /// </summary>
+    /// <remarks>
+    /// The window stays while an agent's prompt waits beside it, as <see cref="HandBackToBrowser"/> does, so minimizing
+    /// never hides the question a person has to answer.
+    /// </remarks>
+    private void OnMainWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != Window.WindowStateProperty
+            || e.GetNewValue<WindowState>() != WindowState.Minimized
+            || !OperatingSystem.IsWindows()
+            || _preferences?.StaysInTray != true
+            || _tray?.IsShown != true
+            || _vaults?.IsAsking == true)
+        {
+            return;
+        }
+
+        CloseToTray();
     }
 
     /// <summary>
@@ -975,7 +1011,8 @@ internal sealed partial class App : Application, IDisposable
             preferences.IdleTimeout,
             home,
             HardwareKeys(),
-            QuickUnlockKeys is { } keys ? keys() : MachineKeys(home));
+            QuickUnlockKeys is { } keys ? keys() : MachineKeys(home),
+            ticketValidity: preferences.TicketValidity);
     }
 
     // One for the process, since Touch ID deletes what an earlier run under this home left when it is made.

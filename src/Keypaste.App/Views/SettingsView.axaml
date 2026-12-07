@@ -121,6 +121,23 @@
                         </ComboBox>
                       </ctl:FieldRow.Actions>
                     </ctl:FieldRow>
+                    <ctl:FieldRow Classes="adaptive" Label="{x:Static res:Strings.TicketValidity}">
+                      <ctl:FieldRow.Actions>
+                        <ComboBox Name="TicketValidity"
+                                  ItemsSource="{Binding TicketChoices}"
+                                  AutomationProperties.Name="{x:Static res:Strings.TicketValidity}"
+                                  AutomationProperties.HelpText="{x:Static res:Strings.TicketValidityHelp}"
+                                  ToolTip.Tip="{x:Static res:Strings.TicketValidityHelp}"
+                                  SelectedItem="{Binding Ticket}"
+                                  MinWidth="160">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TicketChoice">
+                              <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+                      </ctl:FieldRow.Actions>
+                    </ctl:FieldRow>
                     <ctl:FieldRow Label="{x:Static res:Strings.LockWhenMinimized}" IsVisible="{Binding MinimizeLockSupported}">
                       <ctl:FieldRow.Actions>
                         <ToggleSwitch Name="LockWhenMinimized"

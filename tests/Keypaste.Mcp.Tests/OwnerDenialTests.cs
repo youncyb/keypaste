@@ -49,7 +49,8 @@ public sealed class OwnerDenialTests : IDisposable
         var result = await client.CallToolAsync(ToolText.CredentialToolName, Ask(), cancellationToken: Token);
 
         Assert.False(result.IsError);
-        Assert.Contains(Sentinel, TextOf(result), StringComparison.Ordinal);
+        Assert.DoesNotContain(Sentinel, TextOf(result), StringComparison.Ordinal);
+        Assert.Contains("keypaste redeem", TextOf(result), StringComparison.Ordinal);
         Assert.Equal(1, owner.Asked);
 
         var line = Assert.Single(owner.Log.Lines());

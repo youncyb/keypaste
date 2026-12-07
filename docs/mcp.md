@@ -55,9 +55,9 @@ With no `--expose`, the bridge sees only `tag:env:*`: the variables of items tag
 |---|---|
 | `list_entry_names` | Lists the items the agent can see, with their fields and project tags. Never a value. |
 | `find_access` | Searches by text, host, kind, project or a related item. Each word of the text is found separately in a title, host, username, group, project, a project's stage such as `prod` in `env:web:prod`, or field name, best first. Never a value ([THREATS](../THREATS.md) T-55). |
-| `request_credential` | Asks for one field, or an item's current TOTP code. |
-| `request_linked_set` | Asks for two to four related fields at once: all or none ([Approvals](approvals.md#linked-sets), T-56). |
-| `request_attachment` | Asks for one attachment, up to 5 MiB. |
+| `request_credential` | Asks for one field, answered with a ticket, or an item's current TOTP code ([below](#credentials-arrive-as-tickets), T-81). |
+| `request_linked_set` | Asks for two to four related fields at once: all or none ([Approvals](approvals.md#linked-sets), T-56). Not ticketed. |
+| `request_attachment` | Asks for one attachment, up to 5 MiB. Not ticketed. |
 | `request_save` | Asks you to save a value you type, or one the agent holds and hands over with `value`; the agent learns only whether and where it was saved, never the value ([below](#a-value-the-agent-hands-over), T-54, T-79). |
 | `request_value` | Asks for a value by what it is for, a project's variable in one stage or an item's field. One the vault holds is asked for as `request_credential` asks; one it doesn't hold you type in keypaste's prompt, and the agent is told only what became of it ([below](#a-value-keypaste-doesnt-hold), T-77). |
 | `request_item_change` | Asks to move an item to Trash, mark it expired or delete one it created; tags `needs-update` without asking ([Approvals](approvals.md#item-changes), T-57). |
@@ -66,6 +66,23 @@ With no `--expose`, the bridge sees only `tag:env:*`: the variables of items tag
 With several vaults, through `--vault`s or `--all-vaults`, results name each item's vault, and a request takes `vault` when a name is in more than one.
 
 Item names are data: anyone who can edit the vault can use them for prompt injection ([THREATS](../THREATS.md) T-1).
+
+## Credentials arrive as tickets
+
+`request_credential` does not return the value. A person's yes, or an Always allow, issues a ticket instead:
+`kp_t_…`. The app's Settings chooses how long it lives: one-time, or 5, 30 or 60 minutes, 30 by default. A
+one-time ticket is spent on its first redemption; a timed ticket can be redeemed more than once inside its
+window. The agent's script collects the value with `keypaste redeem <ticket>`, which attaches to the process
+holding the vault and prints the value to standard output. The value crosses neither the pipe to the bridge
+nor the agent's conversation.
+
+A ticket names one field of one item and ends with the session that issued it, so a lock clears every one.
+The audit log records the issuance and each redemption, never the ticket or the value. A TOTP code is the
+exception: it is returned directly, because a five-minute or longer ticket would outlive it.
+
+`request_linked_set` and `request_attachment` are not ticketed. A set's reply carries several values at once, and
+an attachment's bytes do not fit the one frame a credential reply is bounded to, so both are asked for and
+released as before ([THREATS](../THREATS.md) T-81).
 
 ## A value keypaste doesn't hold
 

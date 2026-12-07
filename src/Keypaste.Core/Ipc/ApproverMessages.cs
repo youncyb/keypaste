@@ -72,7 +72,6 @@ public enum ApproverMessageKind
 
     /// <summary>A terminal's question whether an item it names exists, answered without asking anybody and recorded.</summary>
     ItemExists = 28,
-
     /// <summary>A browser's request for a new password at the person's click, made only on a browser's attachment.</summary>
     BrowserGenerate = 29,
 
@@ -87,6 +86,9 @@ public enum ApproverMessageKind
 
     /// <summary>One part of a file a terminal's <c>set --attach</c> sends ahead of its edit, held by the owner only for that edit on the same connection.</summary>
     AttachmentPart = 33,
+
+    /// <summary>An agent's collection of one value it was issued a ticket for, answered with a credential reply.</summary>
+    TicketRedeem = 34,
 }
 
 /// <summary>Who a bridge says its client is, for display and counting only (THREATS.md T-3).</summary>
@@ -330,6 +332,26 @@ public sealed record CredentialRequest
 
     /// <summary>The session this connection attached to.</summary>
     public string Session { get; init; } = string.Empty;
+
+    /// <summary>Whether the caller takes a ticket for the value rather than the value itself.</summary>
+    /// <remarks>
+    /// The bridge sets this so the value never crosses the pipe to the process an agent controls. The owner keeps the value in its
+    /// session and answers with <see cref="CredentialReply.Ticket"/>; the agent's own script redeems it with the command the ticket names.
+    /// </remarks>
+    public bool Ticket { get; init; }
+}
+
+/// <summary>An agent's request to collect the value a ticket names, once, inside its window.</summary>
+public sealed record RedeemRequest
+{
+    /// <summary>The ticket the owner issued.</summary>
+    public required string Ticket { get; init; }
+
+    /// <summary>The vault this connection attached to.</summary>
+    public string Vault { get; init; } = string.Empty;
+
+    /// <summary>The session this connection attached to.</summary>
+    public string Session { get; init; } = string.Empty;
 }
 
 /// <summary>The approver's answer, and — on exactly one path — the field value itself.</summary>
@@ -367,8 +389,17 @@ public sealed record CredentialReply
     /// <summary>How many seconds a released TOTP code has left in its period; zero for any other field.</summary>
     public int CodeSeconds { get; init; }
 
-    /// <summary>The released field value. Present only when <see cref="Decision"/> is granted.</summary>
+    /// <summary>The released field value. Present only when <see cref="Decision"/> is granted and no ticket was issued.</summary>
     public string? Value { get; init; }
+
+    /// <summary>The ticket naming the value, when one was issued instead of a value; null on every other path.</summary>
+    public string? Ticket { get; init; }
+
+    /// <summary>How many seconds the ticket has left; zero for a one-time ticket and when none was issued.</summary>
+    public int TicketSeconds { get; init; }
+
+    /// <summary>Whether the ticket may be redeemed more than once inside its window.</summary>
+    public bool TicketReusable { get; init; }
 
     /// <summary>The session that answered, or null when none did.</summary>
     public string? Session { get; init; }
@@ -383,7 +414,7 @@ public sealed record CredentialReply
     /// <summary>A description with the credential left out.</summary>
     /// <returns>The decision and method, and never the value.</returns>
     public override string ToString() =>
-        $"CredentialReply {{ Decision = {Decision}, Method = {Method}, Value = {(Value is null ? "none" : "<redacted>")} }}";
+        $"CredentialReply {{ Decision = {Decision}, Method = {Method}, Value = {(Value is null ? "none" : "<redacted>")}, Ticket = {(Ticket is null ? "none" : "<redacted>")} }}";
 }
 
 /// <summary>

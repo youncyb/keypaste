@@ -102,7 +102,8 @@ public sealed class OneLinePerRequestTests : IAsyncLifetime
         var released = await client.CallToolAsync(ToolText.CredentialToolName, Ask(), cancellationToken: Token);
 
         Assert.NotEqual(true, listing.IsError);
-        Assert.Contains(_sentinel, TextOf(released), StringComparison.Ordinal);
+        Assert.DoesNotContain(_sentinel, TextOf(released), StringComparison.Ordinal);
+        Assert.Contains("keypaste redeem", TextOf(released), StringComparison.Ordinal);
         Assert.NotEqual(Path.GetDirectoryName(harness.AuditPath), Home);
         Assert.Empty(harness.AuditLines());
 

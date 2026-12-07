@@ -22,6 +22,7 @@ namespace Keypaste.Core.Ipc;
 [JsonSerializable(typeof(AttachReplyFrame))]
 [JsonSerializable(typeof(CredentialRequestFrame))]
 [JsonSerializable(typeof(CredentialReplyFrame))]
+[JsonSerializable(typeof(TicketRedeemRequestFrame))]
 [JsonSerializable(typeof(SetRequestFrame))]
 [JsonSerializable(typeof(SetReplyFrame))]
 [JsonSerializable(typeof(EnvRequestFrame))]
@@ -199,6 +200,7 @@ internal sealed class CredentialRequestFrame(CredentialRequest request)
     public string? Client => request.ClientName;
     public string? ClientVersion => request.ClientVersion;
     public string? ClientLabel => request.ClientLabel;
+    public bool Ticket => request.Ticket;
 }
 
 internal sealed class CredentialReplyFrame(CredentialReply reply)
@@ -213,6 +215,18 @@ internal sealed class CredentialReplyFrame(CredentialReply reply)
     public string? Session => reply.Session;
     public bool Recorded => reply.Recorded;
     public string? Value => reply.Value;
+    public string? Ticket => reply.Ticket;
+    public int TicketSeconds => reply.TicketSeconds;
+    public bool TicketReusable => reply.TicketReusable;
+}
+
+internal sealed class TicketRedeemRequestFrame(RedeemRequest request)
+{
+    public int V { get; } = ApproverProtocol.Version;
+    public string Kind { get; } = ApproverProtocol.TicketRedeemKind;
+    public string Vault => request.Vault;
+    public string Session => request.Session;
+    public string Ticket => request.Ticket;
 }
 
 internal sealed class SetRequestFrame(SetRequest request)

@@ -108,6 +108,12 @@ internal sealed class FakeApprover : IAsyncDisposable
     /// <summary>Every request that reached the approver, in the order it arrived.</summary>
     internal ConcurrentBag<CredentialRequest> Received { get; } = [];
 
+    /// <summary>The values tickets were issued for, by ticket, so a test can spend one as `keypaste redeem` would.</summary>
+    internal ConcurrentDictionary<string, string> TicketValues { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Spends a ticket and returns the value it named, or null when it names nothing.</summary>
+    internal string? Redeem(string ticket) => TicketValues.TryRemove(ticket, out var value) ? value : null;
+
     /// <summary>What a linked set is answered with; a person's refusal unless a test says otherwise.</summary>
     internal SetReply SetAnswer { get; set; } = new() { Decision = AuditDecision.Denied, Method = AuditMethod.Prompt, Reason = "a person refused this request" };
 
@@ -334,7 +340,16 @@ internal sealed class FakeApprover : IAsyncDisposable
                 }
             }
 
-            return approver.Answer with { Session = approver.Session, Recorded = approver.Records };
+            var answer = approver.Answer;
+
+            if (request.Ticket && answer.Decision == AuditDecision.Granted && answer.Value is { Length: > 0 } value)
+            {
+                var ticket = "kp_t_" + Guid.NewGuid().ToString("N");
+                approver.TicketValues[ticket] = value;
+                answer = answer with { Value = null, Ticket = ticket, TicketSeconds = 1800, TicketReusable = true };
+            }
+
+            return answer with { Session = approver.Session, Recorded = approver.Records };
         }
 
         public ValueTask<SaveReply> SaveAsync(SaveRequest request, string connectionId, CancellationToken cancellationToken)

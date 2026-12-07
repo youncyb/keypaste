@@ -281,7 +281,7 @@ public sealed class CliAppTests
             .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0])
             .ToList();
 
-        Assert.Equal(22, verbs.Count);
+        Assert.Equal(23, verbs.Count);
         Assert.DoesNotContain("mcp", verbs);
         Assert.True(Program.StartsBridge(["mcp"]));
         Assert.True(Program.StartsBridge(["mcp", "--help"]));
@@ -308,6 +308,7 @@ public sealed class CliAppTests
             "",
             "ITEMS",
             "  get       copy an item's password or another field, or print it with --reveal",
+            "  redeem    collect the value a credential ticket names, once",
             "  show      show an item's fields, attachments and tags; secrets with --reveal",
             "  set       create an item, or change its password or any other part",
             "  rm        remove an item, or one of its fields or attachments",

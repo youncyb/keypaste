@@ -190,7 +190,7 @@ internal static class CliApp
     [
         ("ITEMS",
         [
-            GetCommand.Command, ShowCommand.Command, SetCommand.Command, RemoveCommand.Command, ListCommand.Command,
+            GetCommand.Command, RedeemCommand.Command, ShowCommand.Command, SetCommand.Command, RemoveCommand.Command, ListCommand.Command,
             GenerateCommand.Command, ShareCommand.Command,
         ]),
         ("PROJECTS", [RunCommand.Command, ProjectCommand.Command, HookCommand.Command, HookCommand.Stage]),
