@@ -235,7 +235,7 @@ internal sealed partial class ShellViewModel
         }
 
         CloseSidebarOverlay();
-        SmartGroupEditor = new SmartGroupEditor(vault, editing, SmartGroups.ItemsOf(open), _clock.GetLocalNow(), _clock.LocalTimeZone, SaveSmartGroup, DeleteSmartGroup, CloseSmartGroupEditor);
+        SmartGroupEditor = new SmartGroupEditor(vault, editing, SmartGroups.ItemsOf(open), _clock.GetLocalNow(), _clock.LocalTimeZone, SaveSmartGroupAsync, DeleteSmartGroupAsync, CloseSmartGroupEditor);
     }
 
     /// <summary>The + beside Smart groups: a new smart group in the vault in view.</summary>
@@ -245,11 +245,13 @@ internal sealed partial class ShellViewModel
     [RelayCommand]
     private void CloseSmartGroupEditor() => SmartGroupEditor = null;
 
-    private void SaveSmartGroup(SmartGroupEditor editor)
+    private async Task SaveSmartGroupAsync(SmartGroupEditor editor)
     {
         var group = editor.Group();
 
-        if (WriteSmartGroups(editor.Vault, groups => editor.Editing is null ? [.. groups, group] : [.. groups.Select(kept => kept.Id == group.Id ? group : kept)]) is { } problem)
+        var editing = editor.Editing;
+
+        if (await WriteSmartGroupsAsync(editor.Vault, groups => editing is null ? [.. groups, group] : [.. groups.Select(kept => kept.Id == group.Id ? group : kept)]).ConfigureAwait(true) is { } problem)
         {
             editor.Problem = problem;
             return;
@@ -259,23 +261,23 @@ internal sealed partial class ShellViewModel
         ShowSmartGroup(editor.Vault, group);
     }
 
-    private void DeleteSmartGroup(SmartGroupEditor editor)
+    private async Task DeleteSmartGroupAsync(SmartGroupEditor editor)
     {
         if (editor.Editing is { } editing)
         {
-            DeleteSmartGroup(editor.Vault, editing);
+            await DeleteSmartGroupAsync(editor.Vault, editing).ConfigureAwait(true);
         }
 
         SmartGroupEditor = null;
     }
 
     /// <summary>A smart group's Delete: takes it out of the vault's file; nothing it listed changes.</summary>
-    internal void DeleteSmartGroup(VaultSection vault, SmartGroup group)
+    internal async Task DeleteSmartGroupAsync(VaultSection vault, SmartGroup group)
     {
         ArgumentNullException.ThrowIfNull(vault);
         ArgumentNullException.ThrowIfNull(group);
 
-        if (WriteSmartGroups(vault, groups => [.. groups.Where(kept => kept.Id != group.Id)]) is { } problem)
+        if (await WriteSmartGroupsAsync(vault, groups => [.. groups.Where(kept => kept.Id != group.Id)]).ConfigureAwait(true) is { } problem)
         {
             ShowToast(problem, ToastTone.Warning);
             return;
@@ -293,49 +295,48 @@ internal sealed partial class ShellViewModel
     /// A tag's Make a smart group, from a tag chip or the tag picker: one click makes a group listing every item carrying it, in the vault of the item
     /// the tag is on, or shows the one that already does.
     /// </summary>
-    internal void MakeSmartGroupOfTag(AppVaultSession session, string tag)
+    internal async Task MakeSmartGroupOfTagAsync(AppVaultSession session, string tag)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(tag);
 
         var vault = SectionOf(session);
-
-        using var read = session.Read();
-
-        if (read.Vault is not { } open)
-        {
-            return;
-        }
-
-        if (open.ReadSmartGroups().FirstOrDefault(kept => kept.Conditions is [{ Rule: SmartRule.TagIs } only] && string.Equals(only.Value, tag, StringComparison.OrdinalIgnoreCase)) is { } existing)
-        {
-            ShowSmartGroup(vault, existing);
-            return;
-        }
-
         var group = SmartGroups.ForTag(tag);
+        SmartGroup? existing = null;
 
-        if (WriteSmartGroups(vault, groups => [.. groups, group]) is { } problem)
+        // Checked where it is written, so a second click before the first save lands shows the group it made.
+        var problem = await WriteSmartGroupsAsync(vault, groups =>
+        {
+            existing = groups.FirstOrDefault(kept => kept.Conditions is [{ Rule: SmartRule.TagIs } only] && string.Equals(only.Value, tag, StringComparison.OrdinalIgnoreCase));
+            return existing is null ? [.. groups, group] : null;
+        }).ConfigureAwait(true);
+
+        if (problem is not null)
         {
             ShowToast(problem, ToastTone.Warning);
             return;
         }
 
-        ShowSmartGroup(vault, group);
+        ShowSmartGroup(vault, existing ?? group);
     }
 
-    /// <summary>Replaces a vault's smart groups through Core and saves; the problem to show, or null.</summary>
-    private string? WriteSmartGroups(VaultSection vault, Func<IReadOnlyList<SmartGroup>, IReadOnlyList<SmartGroup>> change)
+    /// <summary>Replaces a vault's smart groups through Core and saves, unless <paramref name="change"/> answers null for no change; the problem to show, or null.</summary>
+    private async Task<string?> WriteSmartGroupsAsync(VaultSection vault, Func<IReadOnlyList<SmartGroup>, IReadOnlyList<SmartGroup>?> change)
     {
         try
         {
-            var write = vault.Session.Write(
+            var write = await vault.Session.WriteAsync(
                 open =>
                 {
-                    open.WriteSmartGroups(change(open.ReadSmartGroups()));
+                    if (change(open.ReadSmartGroups()) is not { } changed)
+                    {
+                        return false;
+                    }
+
+                    open.WriteSmartGroups(changed);
                     return true;
                 },
-                written => written);
+                written => written).ConfigureAwait(true);
 
             return write.Problem("try again");
         }

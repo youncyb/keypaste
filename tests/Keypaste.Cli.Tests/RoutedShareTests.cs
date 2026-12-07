@@ -434,12 +434,102 @@ public sealed class RoutedShareTests : IDisposable
         Eventually.Holds(
             () => _server.Shares.Count == 0 && _server.Requests.Any(seen => seen.Method == HttpMethod.Delete),
             _ownerWait,
-            $"the link the app made for a terminal that went away was not ended; the service holds {_server.Shares.Count}");
+            () => $"the link the app made for a terminal that went away was not ended; the service holds {_server.Shares.Count}");
         Eventually.Holds(
             () => owner.AuditLines().Any(line => line.Contains("keypaste share makes a share link", StringComparison.Ordinal) && line.Contains("\"cancelled\"", StringComparison.Ordinal)),
             _ownerWait,
             "no line records that the link was ended because its terminal went away:\n" + string.Join("\n", owner.AuditLines()));
         Assert.Equal(1, owner.Channel.EditsAsked);
+    }
+
+    /// <summary>
+    /// A link whose reply never reached its terminal, as when the terminal goes between the decision and the write and the pipe
+    /// says so only then, as a Windows pipe can, is recorded as undelivered and ended (#73).
+    /// </summary>
+    [Fact]
+    public async Task Share_whose_reply_never_reaches_its_terminal_is_ended_and_recorded()
+    {
+        await using var owner = Owner(ApprovalAnswer.ApprovedOnce);
+        var made = MadeThroughTheApp();
+
+        var request = ApproverProtocol.Encode(new EditRequest(new CreateShare("Work/github", "password", 3600, 1, ShareSeal.None, null, null)) { Vault = _harness.VaultPath, Session = "a session the terminal had" });
+        var reply = ApproverProtocol.Encode(new EditReply(AuditDecision.Granted, AuditMethod.Prompt, "a person allowed it, and the link was made")
+        {
+            Done = new EditDone(EditAction.CreateShare, EditOutcome.ShareCreated, "Work/github")
+            {
+                Names = [made],
+                Handover = new ShareHandover("https://share.keypaste.com/#unused", null, DateTimeOffset.UtcNow.AddHours(1), null),
+            },
+            Recorded = true,
+        });
+
+        await owner.UndeliveredAsync(request, reply).WaitAsync(_ownerWait, TestContext.Current.CancellationToken);
+
+        Assert.False(_server.Shares.ContainsKey(made), "the link whose reply never reached its terminal still opens");
+        Assert.Contains(_server.Requests, seen => seen.Method == HttpMethod.Delete && seen.Uri.AbsolutePath.EndsWith(made, StringComparison.Ordinal));
+        Assert.Contains(owner.AuditLines(), line => line.Contains("keypaste share makes a share link", StringComparison.Ordinal) && line.Contains("\"undeliverable\"", StringComparison.Ordinal));
+        Assert.Empty(Recorded());
+    }
+
+    /// <summary>A reply that hands over no link, or answers anything but a link's making, takes nothing back and records nothing.</summary>
+    [Theory]
+    [InlineData("revoke")]
+    [InlineData("no link")]
+    public async Task An_undelivered_reply_that_hands_over_no_link_changes_nothing(string kind)
+    {
+        await using var owner = Owner(ApprovalAnswer.ApprovedOnce);
+        var made = MadeThroughTheApp();
+        var lines = owner.AuditLines().Count;
+
+        TerminalEdit edit = kind == "revoke" ? new RevokeShare(made) : new CreateShare("Work/github", "password", 3600, 1, ShareSeal.None, null, null);
+        var request = ApproverProtocol.Encode(new EditRequest(edit) { Vault = _harness.VaultPath, Session = "a session the terminal had" });
+        var reply = ApproverProtocol.Encode(new EditReply(AuditDecision.Granted, AuditMethod.Prompt, "a person allowed it")
+        {
+            Done = new EditDone(edit.Action, kind == "revoke" ? EditOutcome.ShareRevoked : EditOutcome.ShareCreated, "Work/github") { Names = [made] },
+            Recorded = true,
+        });
+
+        await owner.UndeliveredAsync(request, reply).WaitAsync(_ownerWait, TestContext.Current.CancellationToken);
+
+        Assert.True(_server.Shares.ContainsKey(made), "a link was ended for a reply that handed none over");
+        Assert.DoesNotContain(_server.Requests, seen => seen.Method == HttpMethod.Delete);
+        Assert.Equal(lines, owner.AuditLines().Count);
+    }
+
+    /// <summary>A lock during the delivery leaves the link open, and the undeliverable line still says what happened (#73).</summary>
+    [Fact]
+    public async Task An_undelivered_link_after_a_lock_is_recorded_and_left_open()
+    {
+        await using var owner = Owner(ApprovalAnswer.ApprovedOnce);
+        var made = MadeThroughTheApp();
+        owner.Lifetime.End();
+
+        var request = ApproverProtocol.Encode(new EditRequest(new CreateShare("Work/github", "password", 3600, 1, ShareSeal.None, null, null)) { Vault = _harness.VaultPath, Session = "a session the terminal had" });
+        var reply = ApproverProtocol.Encode(new EditReply(AuditDecision.Granted, AuditMethod.Prompt, "a person allowed it, and the link was made")
+        {
+            Done = new EditDone(EditAction.CreateShare, EditOutcome.ShareCreated, "Work/github")
+            {
+                Names = [made],
+                Handover = new ShareHandover("https://share.keypaste.com/#unused", null, DateTimeOffset.UtcNow.AddHours(1), null),
+            },
+            Recorded = true,
+        });
+
+        await owner.UndeliveredAsync(request, reply).WaitAsync(_ownerWait, TestContext.Current.CancellationToken);
+
+        Assert.True(_server.Shares.ContainsKey(made));
+        Assert.DoesNotContain(_server.Requests, seen => seen.Method == HttpMethod.Delete);
+        Assert.Contains(owner.AuditLines(), line => line.Contains("keypaste share makes a share link", StringComparison.Ordinal) && line.Contains("\"undeliverable\"", StringComparison.Ordinal));
+    }
+
+    /// <summary>Makes a link through the app as a terminal would, and returns its id.</summary>
+    private string MadeThroughTheApp()
+    {
+        _harness.AssertExit(CliApp.ExitSuccess, Held("Work/github", "--reveal", "--no-passphrase"));
+        Assert.True(ShareLink.TryParse(_harness.Out.Trim(), out var id, out _));
+        Assert.True(_server.Shares.ContainsKey(id));
+        _harness.ResetOutput();
+        return id;
     }
 
     [Fact]

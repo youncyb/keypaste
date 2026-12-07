@@ -71,7 +71,11 @@ internal sealed record ValueAsk(ValuePrompt Prompt, ValueSurvey Survey, ValuePla
 /// <summary>What one question for a value came to: the reply, its line already written, and a value typed with Use once.</summary>
 /// <param name="Reply">The reply, never carrying a typed value.</param>
 /// <param name="UseOnce">The value typed with Use once, for the caller to put into one command, or null.</param>
-internal sealed record ValueDecided(ValueReply Reply, string? UseOnce);
+internal sealed record ValueDecided(ValueReply Reply, string? UseOnce)
+{
+    /// <summary>The suggestion the person chose with Use this, for the caller to release as an approved read; its line is not written yet.</summary>
+    public ValueSuggestion? Chosen { get; init; }
+}
 
 /// <summary>
 /// Puts a request for a value nobody holds to the person, in keypaste's prompt: another stage's value first where one is offered,
@@ -322,6 +326,10 @@ public sealed partial class SessionValues
                         _ => new EnvSetKey(survey.Project, survey.Stage, survey.Variable, target.IsStageItem ? null : target.Path, NewSecret.Of(typed)),
                         item: null,
                         waiting);
+
+            // Released by the caller as an approved read of that field, which checks it again and writes its own line (SECURITY.md law 3).
+            case { Answer: ApprovalAnswer.ApprovedOnce, Action: ValueAction.UseExisting, Target: { } suggested } when suggested < prompt.Suggestions.Count:
+                return new ValueDecided(new ValueReply(AuditDecision.Granted, AuditMethod.Prompt, string.Empty), null) { Chosen = prompt.Suggestions[suggested] };
 
             case { Answer: ApprovalAnswer.ApprovedOnce, Action: ValueAction.Link, Target: { } linked }:
                 var link = survey.LinkTargets[linked];

@@ -72,22 +72,7 @@ public sealed partial class SessionEditor
             return Refused(AuditMethod.Failed, LoggedWrite.Unrecorded);
         }
 
-        var service = shares(change =>
-        {
-            try
-            {
-                var saved = _write(lifetime, _ =>
-                {
-                    change();
-                    return true;
-                });
-                return saved.Holds ? null : saved.Reason;
-            }
-            catch (VaultException failed)
-            {
-                return failed.Message;
-            }
-        });
+        var service = ServiceFor(lifetime, shares);
 
         var reply = edit is CreateShare create
             ? await CreateAsync(service, vault, create, check.Preview!.Entry!, cancellationToken).ConfigureAwait(false)
@@ -101,6 +86,44 @@ public sealed partial class SessionEditor
 
         return reply;
     }
+
+    /// <summary>Ends a link the app made whose reply never reached its terminal, so nobody holds a link nobody was handed.</summary>
+    /// <param name="lifetime">The unlock the link was made under, or null once it ended.</param>
+    /// <param name="shares">Makes the share service that saves through the save it is given.</param>
+    /// <param name="id">The link's id.</param>
+    /// <returns>Whether the link no longer opens.</returns>
+    internal async Task<bool> EndUndeliveredAsync(SessionLifetime? lifetime, Func<Func<Action, string?>, ShareService> shares, string id)
+    {
+        if (lifetime is null || _unlockedFor(lifetime) is not { } vault)
+        {
+            _narrate?.Invoke($"share {id}'s link never reached its terminal and stays open, since the vault was locked before it could be ended; end it in Settings › Share links");
+            return false;
+        }
+
+        var ended = await ServiceFor(lifetime, shares).RevokeAsync(vault, id, CancellationToken.None).ConfigureAwait(false);
+        _narrate?.Invoke(ended.Ok
+            ? $"ended share {id}: its link never reached the terminal that asked for it"
+            : $"share {id}'s link never reached its terminal and stays open, since it could not be ended ({ended.Message}); end it in Settings › Share links");
+        return ended.Ok;
+    }
+
+    /// <summary>The share service for one unlock, saving through the owner's save.</summary>
+    private ShareService ServiceFor(SessionLifetime lifetime, Func<Func<Action, string?>, ShareService> shares) => shares(change =>
+    {
+        try
+        {
+            var saved = _write(lifetime, _ =>
+            {
+                change();
+                return true;
+            });
+            return saved.Holds ? null : saved.Reason;
+        }
+        catch (VaultException failed)
+        {
+            return failed.Message;
+        }
+    });
 
     private async Task<EditReply> RevokeAsync(ShareService service, Vault vault, RevokeShare revoke)
     {

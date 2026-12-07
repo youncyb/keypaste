@@ -269,7 +269,7 @@ public sealed class FoldersAndSmartGroupsTests : IDisposable
         Assert.Equal("1 item matches", editor.MatchCount);
         editor.AddConditionCommand.Execute(null);
         editor.Conditions[1].Value = "github";
-        editor.SaveCommand.Execute(null);
+        editor.SaveCommand.Press();
 
         Assert.Null(shell.SmartGroupEditor);
         var saved = Assert.Single(_session.Unlocked!.ReadSmartGroups());
@@ -279,7 +279,7 @@ public sealed class FoldersAndSmartGroupsTests : IDisposable
         Assert.Equal(row, shell.SelectedSidebarRow);
         Assert.Equal(["github"], Items(shell).Rows.Select(listed => listed.Title));
 
-        shell.DeleteSmartGroup(row.Vault, row.Group);
+        shell.DeleteSmartGroupAsync(row.Vault, row.Group).Finish();
 
         Assert.Empty(_session.Unlocked.ReadSmartGroups());
         Assert.Empty(shell.SidebarRows.OfType<SmartGroupRow>());
@@ -291,19 +291,64 @@ public sealed class FoldersAndSmartGroupsTests : IDisposable
         using var shell = Shell();
 
         shell.BeginSmartGroup(shell.VaultInView, null);
-        shell.SmartGroupEditor!.SaveCommand.Execute(null);
+        shell.SmartGroupEditor!.SaveCommand.Press();
 
         Assert.NotNull(shell.SmartGroupEditor.Problem);
         Assert.Empty(_session.Unlocked!.ReadSmartGroups());
     }
+
+    private const string _forgottenFailure = "a save nothing waited for failed";
+
+    /// <summary>A save the window does not wait for that fails says so in a toast, and its failure is observed there rather than raised again as unobserved (D.6).</summary>
+    [Fact]
+    public void A_save_nothing_waits_for_that_fails_says_so_once()
+    {
+        using var shell = Shell();
+        var unobserved = 0;
+
+        void Count(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            if (e.Exception.InnerExceptions.Any(inner => inner.Message == _forgottenFailure))
+            {
+                Interlocked.Increment(ref unobserved);
+            }
+        }
+
+        TaskScheduler.UnobservedTaskException += Count;
+
+        try
+        {
+            ForgetAFailure(shell);
+            Eventually.Holds(
+                () => shell.Toasts.Shown.Any(toast => toast.Message == Resources.Strings.ThatCouldntBeSavedTryAgain),
+                TimeSpan.FromSeconds(20),
+                "the failure was never shown");
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.Equal(0, Volatile.Read(ref unobserved));
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Count;
+        }
+    }
+
+    // Not inlined, so the failed task is unreachable once it returns and a collection would finalize it.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void ForgetAFailure(ShellViewModel shell) => shell.Forget(Task.FromException(new InvalidOperationException(_forgottenFailure)));
 
     [Fact]
     public void A_tag_becomes_a_smart_group_in_one_click_and_a_second_click_shows_the_same_one()
     {
         using var shell = Shell();
 
-        shell.MakeSmartGroupOfTag(_session, "work");
-        shell.MakeSmartGroupOfTag(_session, "work");
+        // The second click comes before the first one's save lands.
+        var first = shell.MakeSmartGroupOfTagAsync(_session, "work");
+        var second = shell.MakeSmartGroupOfTagAsync(_session, "work");
+        first.Finish();
+        second.Finish();
 
         var group = Assert.Single(_session.Unlocked!.ReadSmartGroups());
         Assert.Equal("work", group.Name);

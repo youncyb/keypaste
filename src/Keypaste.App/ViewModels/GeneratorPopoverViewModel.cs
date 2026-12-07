@@ -23,17 +23,23 @@ internal sealed partial class GeneratorPopoverViewModel : ObservableObject, IRev
     private readonly Action _close;
     private readonly GeneratorViewModel? _choices;
     private readonly Action<SecretField>? _use;
-    private readonly Func<SecretField, string?> _keep;
+    private readonly Func<SecretField, Task<string?>> _keep;
     private bool _disposed;
 
     // Whether the value on screen is in the generator history already, so copying it again keeps no second entry.
     private bool _kept;
 
+    // Counts the values shown, so a keep that ends after the value changed neither marks nor lets out the new one.
+    private int _shown;
+
+    // The keep under way for the value shown, or null.
+    private Task<bool>? _keeping;
+
     /// <summary>Generate password…, on its own: a value to copy, kept in the generator history when copied.</summary>
     /// <param name="clipboard">The clipboard that clears itself.</param>
     /// <param name="keep">Keeps a value in the generator history, and says what stopped it, or null once kept.</param>
     /// <param name="close">Closes the popover.</param>
-    internal GeneratorPopoverViewModel(ClipboardCountdown clipboard, Func<SecretField, string?> keep, Action close)
+    internal GeneratorPopoverViewModel(ClipboardCountdown clipboard, Func<SecretField, Task<string?>> keep, Action close)
     {
         ArgumentNullException.ThrowIfNull(clipboard);
         ArgumentNullException.ThrowIfNull(keep);
@@ -59,7 +65,7 @@ internal sealed partial class GeneratorPopoverViewModel : ObservableObject, IRev
         ClipboardCountdown clipboard,
         GeneratorViewModel choices,
         SecretField target,
-        Func<SecretField, string?> keep,
+        Func<SecretField, Task<string?>> keep,
         Action<SecretField> use,
         Action close)
     {
@@ -188,6 +194,8 @@ internal sealed partial class GeneratorPopoverViewModel : ObservableObject, IRev
     private void ValueMoved()
     {
         _kept = false;
+        _keeping = null;
+        _shown++;
         KeepProblem = null;
         StrengthBits = Value.EstimateBits();
         OnPropertyChanged(nameof(MaskedLength));
@@ -202,37 +210,56 @@ internal sealed partial class GeneratorPopoverViewModel : ObservableObject, IRev
     internal partial string? KeepProblem { get; private set; }
 
     // A value leaves the popover only once the history holds it, and is kept once however often it leaves.
-    private bool Keep()
+    private Task<bool> KeepAsync()
     {
         if (_kept)
         {
-            return true;
+            return Task.FromResult(true);
         }
 
-        KeepProblem = _keep(Value);
-        _kept = KeepProblem is null;
-        return _kept;
+        // Copy and Use pressed while one keep is saving share it, so the history holds the value once.
+        if (_keeping is null || _keeping.IsCompleted)
+        {
+            _keeping = KeepOnceAsync();
+        }
+
+        return _keeping;
+    }
+
+    private async Task<bool> KeepOnceAsync()
+    {
+        var shown = _shown;
+        var problem = await _keep(Value).ConfigureAwait(true);
+
+        if (shown != _shown)
+        {
+            return false;
+        }
+
+        KeepProblem = problem;
+        _kept = problem is null;
+        return _kept && !_disposed;
     }
 
     /// <summary>Copies the value through the clearing clipboard, first keeping it in the generator history, since a copied value may be used anywhere.</summary>
     [RelayCommand(CanExecute = nameof(CanGenerate))]
-    private Task CopyAsync()
+    private async Task CopyAsync()
     {
-        if (_disposed || !Value.HasValue || !Keep())
+        if (_disposed || !Value.HasValue || !await KeepAsync().ConfigureAwait(true))
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return _clipboard.CopyAsync(Value.Compose(), Strings.GeneratedValueName);
+        await _clipboard.CopyAsync(Value.Compose(), Strings.GeneratedValueName).ConfigureAwait(true);
     }
 
     private bool CanUse() => _use is not null && CanGenerate();
 
     /// <summary>Keeps the value, then puts it in the form's field with the settings it was made by, and closes.</summary>
     [RelayCommand(CanExecute = nameof(CanUse))]
-    private void Use()
+    private async Task UseAsync()
     {
-        if (_disposed || _use is null || !Value.HasValue || !Keep())
+        if (_disposed || _use is null || !Value.HasValue || !await KeepAsync().ConfigureAwait(true))
         {
             return;
         }

@@ -1306,7 +1306,7 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
 
         // The vault in view keeps what the popover makes, as it is the one the person is working in.
         var vault = ShownSession;
-        GeneratorPopover = new GeneratorPopoverViewModel(Clipboard, value => GeneratorHistoryViewModel.Keep(vault, value, null), CloseGenerator);
+        GeneratorPopover = new GeneratorPopoverViewModel(Clipboard, value => GeneratorHistoryViewModel.KeepAsync(vault, value, null), CloseGenerator);
     }
 
     /// <summary>Generate ▾ › History…: the vault's generator history, as a dialog over whatever screen is showing.</summary>
@@ -1440,7 +1440,10 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
             CloseReceived,
             _clock,
             AccountSignIn(),
-            Terms);
+            Terms)
+        {
+            UndoRefused = refused => ShowToast(refused, ToastTone.Warning),
+        };
         Received = received;
         ReceivedOpening = received.StartAsync();
     }
@@ -2140,6 +2143,21 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
     }
 
     private readonly WindowThread _built = new();
+
+    /// <summary>Lets a save run without the window waiting on it, saying so in a toast if it fails in a way it does not report itself, since nothing else would see it.</summary>
+    internal void Forget(Task? saving)
+    {
+        saving?.ContinueWith(
+            failed =>
+            {
+                // Read, so the failure is observed here and not raised again as unobserved when the task is collected.
+                _ = failed.Exception;
+                Post(() => ShowToast(Resources.Strings.ThatCouldntBeSavedTryAgain, ToastTone.Warning));
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
 
     private void OnWaitingForTouch(object? sender, bool waiting) => Post(() =>
     {

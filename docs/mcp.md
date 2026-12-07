@@ -59,7 +59,7 @@ With no `--expose`, the bridge sees only `tag:env:*`: the variables of items tag
 | `request_linked_set` | Asks for two to four related fields at once: all or none ([Approvals](approvals.md#linked-sets), T-56). Not ticketed. |
 | `request_attachment` | Asks for one attachment, up to 5 MiB. Not ticketed. |
 | `request_save` | Asks you to save a value you type, or one the agent holds and hands over with `value`; the agent learns only whether and where it was saved, never the value ([below](#a-value-the-agent-hands-over), T-54, T-79). |
-| `request_value` | Asks for a value by what it is for, a project's variable in one stage or an item's field. One the vault holds is asked for as `request_credential` asks; one it doesn't hold you type in keypaste's prompt, and the agent is told only what became of it ([below](#a-value-keypaste-doesnt-hold), T-77). |
+| `request_value` | Asks for a value by what it is for, a project's variable in one stage or an item's field. One the vault holds is released to you directly, not by a ticket, as before; one it doesn't hold you type in keypaste's prompt, and the agent is told only what became of it ([below](#a-value-keypaste-doesnt-hold), T-77). |
 | `request_item_change` | Asks to move an item to Trash, mark it expired or delete one it created; tags `needs-update` without asking ([Approvals](approvals.md#item-changes), T-57). |
 | `run` | Runs a command with secrets, with `--allow-run` ([below](#running-a-command-with-secrets---allow-run)). |
 
@@ -80,9 +80,9 @@ A ticket names one field of one item and ends with the session that issued it, s
 The audit log records the issuance and each redemption, never the ticket or the value. A TOTP code is the
 exception: it is returned directly, because a five-minute or longer ticket would outlive it.
 
-`request_linked_set` and `request_attachment` are not ticketed. A set's reply carries several values at once, and
-an attachment's bytes do not fit the one frame a credential reply is bounded to, so both are asked for and
-released as before ([THREATS](../THREATS.md) T-81).
+`request_value`, `request_linked_set` and `request_attachment` are not ticketed. A held value `request_value`
+finds, a set's several values and an attachment's bytes are returned to the agent as before; only
+`request_credential` uses a ticket ([THREATS](../THREATS.md) T-81).
 
 ## A value keypaste doesn't hold
 
@@ -95,11 +95,11 @@ When it doesn't, keypaste asks you in its own prompt, never in the conversation.
 - **Link to a project variable…**: an item outside the stage that already holds a field of that name joins the stage, and nothing is typed. The step names the item's other variables, which join with it.
 - **Deny**: the agent is told not to ask again, and keypaste refuses that name for that agent without asking until the vault locks, or until you choose **Let it ask again** on that refusal's line in Activity. A refusal also holds that agent's next request for a value, whatever it names, back for a minute.
 
-When the variable or field, or a site the agent's words name, matches the title or website of a login in the vault, the prompt adds: "A login for dashboard.stripe.com already exists in Personal — this is a request for a new value, not that login." An agent can name a variable after a real login to collect its password; nothing in the request is that login.
+When the vault holds a value under another name that the request likely means, the prompt lists it under **Already in keypaste**, by item and field and never by value, at most three: GITHUB_TOKEN finds the field `token` of an item titled GitHub or whose website is github.com, and a field with the variable's exact name is found anywhere. A login whose title or website matches a site the variable names comes first, saying "Your login for github.com: Use this gives claude-code its password", since an agent can name a variable after a real login to collect its password; the agent's words never decide what is listed. A row also shows what its field records, such as "supplied by claude-code; a model has seen it" or that you typed it for an agent. Each has **Use this**, which gives the agent that value once, as an approved `request_credential` would: the item is found by its ID, the field is read from the saved vault with placeholders filled, and the bridge's reach, a Block and a protected stage are checked again after your click. Nothing is copied, so the next request shows the suggestion again. It is logged twice: the `request_value` line with `origin` `a value the vault holds under another name, chosen by the person` and the item's ID, and the `request_credential` line naming the field released. A TOTP seed, a passkey's field, an item of a protected stage, an item or field the bridge can't see, and a category Blocked for that agent are never listed, and nothing is listed for a protected stage. The agent learns nothing from the list: its result is the same whether or not anything was found, unless you choose Use this ([THREATS](../THREATS.md) T-77).
 
 A stage that lacks the variable while another stage of the project holds it is offered that value first: "STRIPE_KEY is saved for dev. Use the same value for staging?". **Enter another value** is the primary and opens the prompt above; **Use for staging** is a click on the left and saves dev's value as staging's. A protected stage such as `prod` is never offered another stage's value, and its own value is never offered to another stage.
 
-The agent never receives what you type: the tool's result says used once, saved, linked or denied, and a reference when saved. A save, a link and another stage's value are asked every time and never covered by an Always allow. Every request and answer is in the audit log before the reply, with `origin` `typed by the person` on a value you typed, never the value ([THREATS](../THREATS.md) T-77, T-78).
+The agent never receives what you type: the tool's result says used once, saved, linked or denied, and a reference when saved; only Use this gives it a value, the one you chose. A save, a link and another stage's value are asked every time and never covered by an Always allow. Every request and answer is in the audit log before the reply, with `origin` `typed by the person` on a value you typed, never the value ([THREATS](../THREATS.md) T-77, T-78).
 
 The call waits for your answer, and a stage another stage could fill asks twice, the offer and then the prompt, each with its own 45 seconds. A client that gives a tool call less time than that ends the call while you are still answering; the bridge sends progress while it waits to a client that asked for it, which keeps such a client waiting, but one that asked for none may still give up. Raise the client's tool timeout if you see the call end before the prompt does.
 

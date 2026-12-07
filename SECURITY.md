@@ -119,7 +119,7 @@ What keypaste holds to under the [laws](#security-laws), and what it can't preve
 ### Agent access
 
 - A value is released only on your answer, an Always allow you gave, or a rule you set: per-category Ask, Allow or Block, Ask by default, with each Allow confirmed in the app (1.0.0), or a `policy.toml` rule (v0.3.0) [T-12] [T-15].
-- One approval releases one field (v0.3.0). Unreleased, a field reaches an agent as a ticket its own process redeems once.
+- One approval releases one field (v0.3.0). Unreleased, a field released by `request_credential` reaches an agent as a ticket its own process redeems once; `request_value` still returns a held value directly.
 - A ticket names one field of one item. The app's Settings chooses one-time, or 5, 30 or 60 minutes (30 by default); a one-time ticket is spent on its first redemption, a timed one can be redeemed more than once inside its window. Every ticket ends with the session that issued it. The audit log records the issuance and each redemption, never the ticket or the value (Unreleased) [T-81].
 - A linked set of up to four fields is allowed together, asked every time, and logged one line per field (1.0.0) [T-56]. It is not ticketed: its reply carries several values, so it is released as before.
 - `keypaste run` from a terminal, while the app has the vault unlocked, and the `run` tool get a whole stage's values for a child process, asked every time and logged by the app. With the vault open in no app, with its standard input piped, or with `--no-session`, `keypaste run` opens the vault itself with the master password, unlogged as in v0.3.0, so a password piped to it is read and never left for the child (1.0.0) [T-30] [T-35].

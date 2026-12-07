@@ -131,21 +131,13 @@ internal sealed partial class ProjectSealViewModel : ObservableObject
             return;
         }
 
-        if (!Keyed(out problem))
+        var (refused, sealedText, verified) = await SealedAsync(bytes).ConfigureAwait(true);
+
+        if (refused is not null)
         {
-            _report(problem);
+            _report(refused);
             return;
         }
-
-        using var read = _session.Read();
-
-        if (read.Vault is not { } vault)
-        {
-            _report("The vault is locked. Unlock it, then try again.");
-            return;
-        }
-
-        var sealedText = FolderSeal.Reseal(vault, bytes, Project);
 
         if (!sealedText.Sealed || sealedText.VaultChanged)
         {
@@ -160,7 +152,13 @@ internal sealed partial class ProjectSealViewModel : ObservableObject
             return;
         }
 
-        Allow(vault, found.Folder, sealedText.Text);
+        if (Allow(found.Folder, verified) is { } notAllowed)
+        {
+            _report($"{EnvReferenceFile.FileName} was sealed, but this computer's Yes for the folder was not recorded: {notAllowed.TrimEnd('.')}. Seal again to record it.");
+            Refresh();
+            return;
+        }
+
         _report(null);
         _announce($"Sealed {EnvReferenceFile.FileName} in {ProjectFolderViewModel.ShownPath(found.Folder)}.", ToastTone.Success);
         Refresh();
@@ -264,14 +262,26 @@ internal sealed partial class ProjectSealViewModel : ObservableObject
         Refresh();
     }
 
-    /// <summary>Makes and saves the project's seal key when it has none yet.</summary>
-    private bool Keyed(out string problem)
+    /// <summary>Makes and saves the project's seal key when it has none yet, and seals the file under the key it saved, in the same write.</summary>
+    /// <returns>Why the key could not be saved, or the sealed text.</returns>
+    private async Task<(string? Refused, FolderSealText Text, VerifiedEnvFile? Verified)> SealedAsync(byte[] bytes)
     {
-        var keyed = _session.Write(vault => ProjectSealKey.Ensure(vault, Project), update => update.Changed);
-        problem = keyed.Outcome is WriteOutcome.Saved or WriteOutcome.NothingToSave
-            ? string.Empty
-            : $"The project's seal key could not be saved{(keyed.Reason is { } why ? $": {why.TrimEnd('.')}" : string.Empty)}.";
-        return problem.Length == 0;
+        var project = Project;
+        var keyed = await _session.WriteAsync(
+            vault =>
+            {
+                var key = ProjectSealKey.Ensure(vault, project);
+                var text = FolderSeal.Reseal(vault, bytes, project);
+                return (Key: key, Text: text, Verified: text is { Sealed: true, Text: { } sealedText } ? Verified(vault, sealedText) : null);
+            },
+            sealing => sealing.Key.Changed).ConfigureAwait(true);
+
+        return keyed.Outcome switch
+        {
+            WriteOutcome.Saved or WriteOutcome.NothingToSave => (null, keyed.Value.Text, keyed.Value.Verified),
+            WriteOutcome.Locked => ("The vault is locked. Unlock it, then try again.", default!, null),
+            _ => ($"The project's seal key could not be saved{(keyed.Reason is { } why ? $": {why.TrimEnd('.')}" : string.Empty)}.", default!, null),
+        };
     }
 
     private (string State, bool Offers, string Label) StateOf(Vault vault)
@@ -307,12 +317,22 @@ internal sealed partial class ProjectSealViewModel : ObservableObject
         };
     }
 
-    private void Allow(Vault vault, string folder, string text)
+    // Records this computer's Yes for the folder with the file the seal's write verified; why it was not, or null.
+    private string? Allow(string folder, VerifiedEnvFile? verified)
     {
-        if (Verified(vault, text) is { } verified && _session.FoldersOf(vault) is { } folders)
+        if (verified is null)
         {
-            folders.TryAllow(folder, verified.ProjectId, verified.ShownText, _session.Clock.GetUtcNow(), out _);
+            return "the sealed file could not be verified";
         }
+
+        using var read = _session.Read();
+
+        if (read.Vault is not { } vault || _session.FoldersOf(vault) is not { } folders)
+        {
+            return "the vault locked";
+        }
+
+        return folders.TryAllow(folder, verified.ProjectId, verified.ShownText, _session.Clock.GetUtcNow(), out var problem) ? null : problem;
     }
 
     private static VerifiedEnvFile? Verified(Vault vault, string text) =>
